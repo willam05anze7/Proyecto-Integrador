@@ -1,6 +1,6 @@
 export type LoginTheme = "light" | "dark";
 
-const THEME_STORAGE_KEY = "global-car-theme";
+const THEME_STORAGE_KEY = "auto-card-theme";
 
 export function getSavedTheme(): LoginTheme | null {
   const savedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);

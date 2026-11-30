@@ -64,9 +64,9 @@ def get_admin_user_id(
             detail="No se pudo conectar con Supabase.",
         ) from error
 
-    if profile.rol.strip().casefold() != "administrador":
+    if profile.rol.strip().casefold() not in {"administrador", "dueño", "dueno"}:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Solo un usuario con rol Administrador puede gestionar usuarios.",
+            detail="Esta operación requiere permisos de administración.",
         )
     return user_id

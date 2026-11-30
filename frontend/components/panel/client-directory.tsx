@@ -1,0 +1,34 @@
+﻿"use client";
+
+import { useState } from "react";
+import type { Client } from "../../app/models/demo";
+import { getClients } from "../../app/services/rental.service";
+import type { Session } from "../../app/services/session.service";
+import { canAccess } from "../../lib/permissions";
+import { usePreferences } from "../layout/preferences";
+import { ClientForm } from "../reservation/profile";
+import { ResourceState } from "../ui/resource-state";
+import { useResource } from "../ui/use-resource";
+
+const emptyClient: Client = { id_cliente: 0, nombres: "", apellido_paterno: "", tipo_cliente: "persona" };
+
+export function ClientDirectory({ session }: { session: Session }) {
+  const { t } = usePreferences();
+  const resource = useResource(getClients);
+  const [search, setSearch] = useState("");
+  const [editing, setEditing] = useState<Client>();
+  if (!resource.value || resource.failed) return <ResourceState {...resource} />;
+  const clients = resource.value.filter((item) => `${item.nombres} ${item.apellido_paterno} ${item.numero_documento ?? ""}`.toLowerCase().includes(search.toLowerCase().trim()));
+
+  return <div className="stack">
+    <div className="panel-card stack">
+      <label>{t("Buscar cliente")}<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
+      {canAccess(session.role, "clients", "create") && <button className="button secondary" onClick={() => setEditing(emptyClient)}>{t("Registrar cliente")}</button>}
+      {clients.length ? <ul className="records">{clients.map((item) => <li key={item.id_cliente}>
+        <span>{item.nombres} {item.apellido_paterno} · {item.numero_documento}</span>
+        {canAccess(session.role, "clients", "edit") && <button className="button secondary" onClick={() => setEditing(item)}>{t("Modificar")}</button>}
+      </li>)}</ul> : <p>{t("No hay registros.")}</p>}
+    </div>
+    {editing && <ClientForm key={editing.id_cliente} client={editing} afterSave={() => { setEditing(undefined); resource.retry(); }} />}
+  </div>;
+}
