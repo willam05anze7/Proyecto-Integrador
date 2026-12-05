@@ -46,12 +46,12 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
     }
   }
 
-  return <main className="container auth-layout">
+  return <main className={`container auth-layout${registration ? "" : " login-layout"}`}>
     <section className="auth-art" aria-hidden="true" />
-    <div className="panel-card auth-card">
+    <div className={`panel-card auth-card${registration ? "" : " login-card"}`}>
       <h1>{t(registration ? "Crear cuenta" : "Iniciar sesión")}</h1>
       {params.has("expired") && <p role="status">{t("La sesión expiró por inactividad.")}</p>}
-      <form onSubmit={(event) => void submit(event)} className="stack">
+      <form onSubmit={(event) => void submit(event)} className={`stack${registration ? "" : " login-form"}`}>
         {registration && <label>{t("Nombre completo")}<input name="name" autoComplete="name" required minLength={2} maxLength={100} /></label>}
         <label>{t("Usuario")}<input name="username" autoComplete="username" required minLength={registration ? 3 : 1} maxLength={64} /></label>
         <label>{t("Contraseña")}<input type={passwordVisible ? "text" : "password"} name="password" autoComplete={registration ? "new-password" : "current-password"} required minLength={registration ? 8 : 1} maxLength={128} /></label>
@@ -61,7 +61,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
             <button type="button" className="text-button" onClick={() => showRecovery(!recovery)} aria-expanded={recovery}>{t("Olvidé mi contraseña")}</button></div>}
         {recovery && <p className="notice" role="status">{t("La recuperación de contraseña requiere el servicio de envío.")}</p>}
         {message && <p className="error" role="alert">{message}</p>}
-        <button className="button" disabled={busy}>{t(registration ? "Crear cuenta" : "Iniciar sesión")}</button>
+        <button className={`button${registration ? "" : " login-submit"}`} disabled={busy}>{t(registration ? "Crear cuenta" : "Iniciar sesión")}</button>
       </form>
       <Link href={registration ? `/login${suffix}` : `/registro${suffix}`}>{t(registration ? "Iniciar sesión" : "Crear cuenta")}</Link>
       {USE_MOCKS && !registration && <DemoAccess redirect={redirect} finish={finish} />}

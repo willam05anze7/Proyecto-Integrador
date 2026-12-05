@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
@@ -28,6 +29,7 @@ export function useSession() {
 
 export function SiteShell({ children }: { children: ReactNode }) {
   const { language, setLanguage, theme, toggleTheme, t, error } = usePreferences();
+  const isLoginPage = usePathname() === "/login";
   const { session } = useSession();
   const [message, setMessage] = useState("");
   const router = useRouter();
@@ -72,9 +74,18 @@ export function SiteShell({ children }: { children: ReactNode }) {
   }
 
   return <>
-    <header className="site-header">
+    <header className={`site-header${isLoginPage ? " login-site-header" : ""}`}>
       <div className="container header-content">
-        <Link href="/" className="brand"><span className="brand-mark" aria-hidden="true">A</span>{APP_NAME}</Link>
+        <Link href="/" className="brand">
+          <Image
+            className="brand-logo"
+            src={theme === "dark" ? "/images/global-car-logo-dark.jpg" : "/images/global-car-logo-light.jpg"}
+            alt=""
+            width={76}
+            height={76}
+          />
+          AutoCar
+        </Link>
         <nav aria-label={t("Navegación principal")}>
           <Link href="/catalogo">{t("Catálogo")}</Link>
           {session?.role === "customer" && <><Link href="/mis-reservas">{t("Mis reservas")}</Link><Link href="/mi-perfil">{t("Mi perfil")}</Link></>}
