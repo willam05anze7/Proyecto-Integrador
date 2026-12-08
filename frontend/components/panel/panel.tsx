@@ -12,6 +12,7 @@ import { Access } from "../layout/access";
 import { usePreferences } from "../layout/preferences";
 import { ResourceState } from "../ui/resource-state";
 import { useResource } from "../ui/use-resource";
+import { Tabs } from "../ui/tabs";
 import { ChargeSettings } from "./charge-settings";
 import { ConfigurationPanel } from "./configuration";
 import { InvoicePanel, ReceivablesPanel } from "./finance";
@@ -47,7 +48,13 @@ function StaffPanel({ session, module }: { session: Session; module?: Module }) 
         ))}</nav>
       </aside>
       <section className="stack panel-main">
-        <h1>{module ? t(modules[module]) : session.name}</h1>
+        <header className="panel-header">
+          <div className="section-copy">
+            <p className="eyebrow">{t("Panel de gestión")}</p>
+            <h1>{module ? t(modules[module]) : session.name}</h1>
+          </div>
+          <span className="role-pill">{roles[session.role]}</span>
+        </header>
         {module ? <ModuleContent key={module} module={module} session={session} /> : (
           <div className="category-list">{moduleNames.filter((name) => canAccess(session.role, name)).map((name) => (
             <Link key={name} href={`/panel/${name}`} className="category-link">{t(modules[name])}<span aria-hidden="true">↗</span></Link>
@@ -64,11 +71,20 @@ function ModuleContent({ session, module }: { session: Session; module: Module }
   if (pendingDefinition.has(module)) return <PendingDefinition module={module} />;
   if (module === "decisions" || module === "reports") return <Decisions mode={module === "reports" && manages ? "report" : "overview"} />;
   if (!USE_MOCKS) return <ModuleRecords session={session} module={module} />;
-  if (module === "branches" || module === "pricing") return <>
-    <ConfigurationPanel section={module} readOnly={!manages} />
-    {module === "pricing" && <p className="notice">{t("Las tarifas por día, semana y mes se editan en cada vehículo desde Flota.")}</p>}
-    {module === "pricing" && <ChargeSettings readOnly={!manages} />}
-  </>;
+  if (module === "branches") return <Tabs label={t("Sucursales y categorías")} tabs={[
+    { key: "branches", label: t("Sucursales"), content: <ConfigurationPanel group="branches" readOnly={!manages} /> },
+    { key: "phones", label: t("Teléfonos"), content: <ConfigurationPanel group="phones" readOnly={!manages} /> },
+    { key: "hours", label: t("Horarios"), content: <ConfigurationPanel group="hours" readOnly={!manages} /> },
+    { key: "categories", label: t("Categorías"), content: <ConfigurationPanel group="categories" readOnly={!manages} /> },
+  ]} />;
+  if (module === "pricing") return <Tabs label={t("Tarifas y extras")} tabs={[
+    { key: "seasons", label: t("Temporadas"), content: <ConfigurationPanel group="seasons" readOnly={!manages} /> },
+    { key: "extras", label: t("Extras"), content: <>
+      <ConfigurationPanel group="extras" readOnly={!manages} />
+      <p className="notice">{t("Las tarifas por día, semana y mes se editan en cada vehículo desde Flota.")}</p>
+    </> },
+    { key: "charges", label: t("Cargos de devolución"), content: <ChargeSettings readOnly={!manages} /> },
+  ]} />;
   if (module === "workshop") return <><Workshop role={session.role} /><Incidents role={session.role} context="workshop" /></>;
   if (module === "incidents") return <Incidents role={session.role} context="incidents" />;
   if (module === "reservations") return <StaffReservations role={session.role} />;
@@ -76,10 +92,10 @@ function ModuleContent({ session, module }: { session: Session; module: Module }
   if (module === "receivables") return <ReceivablesPanel />;
   if (module === "late") return <LateReturns />;
   if (module === "clients") return <ClientDirectory session={session} />;
-  if (module === "fleet") return <>
-    <ModuleRecords session={session} module={module} />
-    <Transfers role={session.role} userId={session.userId} />
-  </>;
+  if (module === "fleet") return <Tabs label={t("Flota")} tabs={[
+    { key: "vehicles", label: t("Vehículos"), content: <ModuleRecords session={session} module={module} /> },
+    { key: "transfers", label: t("Traslados"), content: <Transfers role={session.role} userId={session.userId} /> },
+  ]} />;
   return <ModuleRecords session={session} module={module} />;
 }
 
@@ -141,10 +157,13 @@ function ModuleRecords({ session, module }: { session: Session; module: Module }
       <HandoverHistory kind={module} />
     </>}
     {message && <p role="alert" className="error">{message}</p>}
-    {resource.value.length ? <div className="category-list">
+    {resource.value.length ? <div className="record-grid">
       {resource.value.map((record, index) => <article className="panel-card" key={index}>
         <dl className="breakdown">{Object.entries(record).filter(([key, value]) => Object.hasOwn(labels, key) && value !== undefined).map(([key, value]) => <div key={key}><dt>{t(labels[key])}</dt><dd>{key === "nextPickup" ? formatDateTime(readLocalDateTime(String(value))) : t(String(value))}</dd></div>)}</dl>
-        {module === "fleet" && <FleetDetails vehicleId={(record as VehicleRecord).id_vehiculo} readOnly={!manages} />}
+        {module === "fleet" && <details className="inline-details">
+          <summary>{t("Seguros y accesorios")}</summary>
+          <FleetDetails vehicleId={(record as VehicleRecord).id_vehiculo} readOnly={!manages} />
+        </details>}
         {module === "fleet" && manages && <button className="button secondary" onClick={() => setEditor({ vehicle: record as VehicleRecord })}>{t("Modificar")}</button>}
         {module === "cleaning" && manages && <button className="button" onClick={() => void markClean(record as VehicleRecord)}>{t("Marcar como limpio")}</button>}
       </article>)}

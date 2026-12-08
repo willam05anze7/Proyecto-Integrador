@@ -74,6 +74,16 @@ export const english: Record<string, string> = {
   "Destino": "Destination", "Salida": "Departure", "Llegada": "Arrival", "Traslados": "Transfers",
   "en traslado": "in transit", "en_traslado": "in transit", "completado": "completed",
   "Sin traslados registrados.": "No transfers recorded.",
+  "Panel de gestión": "Management panel", "Vehículos": "Vehicles", "Teléfonos": "Phone numbers",
+  "Horarios": "Opening hours", "Cargos de devolución": "Return charges", "Nuevo registro": "New record",
+  "Sucursales y categorías": "Branches and categories", "Tarifas y extras": "Rates and extras",
+  "Seguros y accesorios": "Insurance and accessories",
+  "Movimientos de vehículos entre sucursales.": "Vehicle movements between branches.",
+  "Datos generales de cada punto de atención.": "General details for each location.",
+  "Categorías de vehículos y experiencia mínima requerida.": "Vehicle categories and minimum experience required.",
+  "Servicios adicionales que se pueden sumar a una reserva.": "Additional services that can be added to a reservation.",
+  "Recargos por fecha; la reserva los aplica automáticamente.": "Date surcharges; reservations apply them automatically.",
+  "Números de contacto adicionales por sucursal.": "Additional contact numbers per branch.",
 };
 
 export const errors: Record<string, [string, string]> = {
