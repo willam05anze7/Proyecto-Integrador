@@ -1,4 +1,4 @@
-import { DEMO_RULES, HOUR_IN_MILLISECONDS } from "../../lib/constants";
+import { DEMO_RULES, HOUR_IN_MILLISECONDS, ROLE_COOKIE, ROLE_COOKIE_MAX_AGE } from "../../lib/constants";
 import { demoRoleIds, identifyRole, roles, type Role } from "../../lib/permissions";
 import { getCurrentUser, login, logout, register } from "./auth.service";
 import { clearStored, readStored, saveStored } from "./browser-storage";
@@ -12,12 +12,23 @@ const accountKey = "auto-card.accounts";
 const attemptKey = "auto-card.attempts";
 const minute = HOUR_IN_MILLISECONDS / 60;
 
+function writeRoleCookie(role: Role) {
+  if (typeof document === "undefined") return;
+  document.cookie = `${ROLE_COOKIE}=${role}; Path=/; Max-Age=${ROLE_COOKIE_MAX_AGE}; SameSite=Lax`;
+}
+
+function clearRoleCookie() {
+  if (typeof document === "undefined") return;
+  document.cookie = `${ROLE_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`;
+}
+
 function saveSession(session: Session, remember: boolean) {
   const item = JSON.stringify({ ...session, lastActivity: Date.now() });
   clearStored(sessionKey);
   window.sessionStorage.removeItem(sessionKey);
   const storage = remember ? window.localStorage : window.sessionStorage;
   storage.setItem(sessionKey, item);
+  writeRoleCookie(session.role);
   return session;
 }
 
@@ -29,7 +40,7 @@ export async function getSession(): Promise<Session | undefined> {
   }
   const temporary = window.sessionStorage.getItem(sessionKey);
   const stored = temporary ?? window.localStorage.getItem(sessionKey);
-  if (!stored) return undefined;
+  if (!stored) { clearRoleCookie(); return undefined; }
   const { lastActivity, ...session } = JSON.parse(stored) as Session & { lastActivity: number };
   if (Date.now() - lastActivity >= DEMO_RULES.inactivityMinutes * minute) {
     await signOut();
@@ -42,6 +53,7 @@ export async function signOut() {
   if (!USE_MOCKS) return logout();
   clearStored(sessionKey);
   window.sessionStorage.removeItem(sessionKey);
+  clearRoleCookie();
 }
 
 export async function enterDemo(role: Role) {

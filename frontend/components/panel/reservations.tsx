@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { getVehicles } from "../../app/services/catalog.service";
 import { getClients, getReservationDates, getReservations } from "../../app/services/rental.service";
-import { canAccess, type Role } from "../../lib/permissions";
+import { puedeGestionar, type Role } from "../../lib/permissions";
 import { usePreferences } from "../layout/preferences";
 import { Booking } from "../reservation/booking";
 import { BookingRecord } from "../reservation/my-bookings";
@@ -27,7 +27,7 @@ export function StaffReservations({ role }: { role: Role }) {
   const { clients, vehicles, reservations } = resource.value;
   const bookable = vehicles.filter(({ estado, rate }) => estado === "disponible" && rate);
   return <div className="stack">
-    {canAccess(role, "reservations", "create") && <section className="panel-card stack">
+    {puedeGestionar(role, "reservations") && <section className="panel-card stack">
       <h2>{t("Crear reserva")}</h2>
       <div className="field-grid">
         <label>{t("Cliente")}<select value={client} onChange={(event) => { setClient(event.target.value); setCreating(false); }}>

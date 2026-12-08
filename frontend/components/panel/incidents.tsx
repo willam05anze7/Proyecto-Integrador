@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { getVehicles } from "../../app/services/catalog.service";
 import { getIncidents } from "../../app/services/rental.service";
-import { canAccess, type Role } from "../../lib/permissions";
+import { canAccess, puedeGestionar, type Role } from "../../lib/permissions";
 import { formatDateTime } from "../../lib/format";
 import { usePreferences } from "../layout/preferences";
 import { IncidentForm } from "../reservation/incident-form";
@@ -16,8 +16,8 @@ export function Incidents({ role, context }: { role: Role; context: "incidents" 
   const records = useResource(getIncidents);
   const vehicles = useResource(getVehicles);
   const [plate, chooseVehicle] = useState("");
-  const reporting = context === "incidents" && canAccess(role, "incidents", "report");
-  const visibility = role === "owner" || canAccess(role, "workshop", "alerts");
+  const reporting = context === "incidents" && puedeGestionar(role, "incidents");
+  const visibility = canAccess(role, "incidents") || canAccess(role, "workshop");
   return <div className="stack">
     {reporting && <section className="panel-card stack">
       <h2>{t("Reportar incidente")}</h2>

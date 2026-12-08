@@ -2,6 +2,12 @@
 
 El frontend usa datos de demostración por defecto. Los borradores y operaciones de prueba viven en el navegador. Para preparar la revisión local, ejecuta `npm run dev` desde `frontend/` y accede al selector de roles en `/login`.
 
+## Seguridad de permisos
+
+`lib/permissions.ts` es la única fuente de verdad: matriz rol → módulo → `gestiona` | `consulta`. De ahí salen el menú, los botones, `middleware.ts` y las pruebas (Fase 2).
+
+La cookie `auto-card.role` es **solo para la interfaz**. La seguridad real debe validarse en el backend en cada endpoint: el navegador puede falsificar la cookie y las llamadas directas a la API no pasan por el middleware. En modo demo la cookie la escribe `session.service.ts`; en modo real la debe enviar el backend al iniciar sesión.
+
 ## Base de datos
 
 | Entidad | Datos del documento que necesitan un esquema confirmado |

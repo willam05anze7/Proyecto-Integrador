@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { getWorkshopData, recordMaintenance } from "../../app/services/workshop.service";
-import { canAccess, type Role } from "../../lib/permissions";
+import { puedeGestionar, type Role } from "../../lib/permissions";
 import { formatMoney } from "../../lib/format";
 import { usePreferences } from "../layout/preferences";
 import { ResourceState } from "../ui/resource-state";
@@ -38,7 +38,7 @@ export function Workshop({ role }: { role: Role }) {
   }
 
   return <div className="stack">
-    {canAccess(role, "workshop", "schedule") && <form className="panel-card stack" onSubmit={(event) => void submit(event)}>
+    {puedeGestionar(role, "workshop") && <form className="panel-card stack" onSubmit={(event) => void submit(event)}>
       <h2>{t("Programar mantenimiento")}</h2>
       <div className="field-grid">
         <label>{t("Vehículo")}<select name="plate">{vehicles.map(({ placa }) => <option key={placa}>{placa}</option>)}</select></label>
