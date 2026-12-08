@@ -10,25 +10,61 @@ La cookie `auto-card.role` es **solo para la interfaz**. La seguridad real debe 
 
 ## Base de datos
 
-| Entidad | Datos del documento que necesitan un esquema confirmado |
-| --- | --- |
-| Traslados | Vehículo, sucursales de origen y destino, cambio de ubicación y bloqueo de disponibilidad |
-| Temporadas | Vigencia, precio positivo y reglas que eviten solapamiento |
-| Descuentos | Descuento aplicado, motivo o clase, autorizador y vigencia |
-| Bloqueos | Cliente o empresa, motivo y estado que impide reservar |
-| Conductores adicionales | Cliente o reserva y licencia con vigencia, incluida la extranjera |
-| Repuestos | Existencia, consumo en taller y mínimo para alertas |
-| Multas | Vehículo, fecha y hora de la infracción, cliente identificado y cobro |
-| Caja | Fecha, empleado, sucursal, consolidación por método, contado y diferencia |
-| Documentos | Tipo, vehículo, vencimiento, alerta anticipada y evidencia privada |
-| Bitácora | Usuario, fecha y hora, acción, valor anterior y nuevo. Solo lectura |
-| Notificaciones | Evento de reserva, atraso o incidente, destinatario y entrega del aviso |
+El esquema real está en `docs/esquema_supabase.sql` (**24 tablas**). `frontend/app/models/schema.ts` contiene un tipo por tabla y no agrega campos ni tablas extra.
 
-Confirmar nombres, tipos, nulabilidad, relaciones y estados en Supabase antes de crear tipos de tabla. El esquema actual conserva tarifas por placa y el documento requiere tarifas por categoría. El tipo de cliente actual admite `persona` y `empresa` y el documento distingue turista, empresa y local. Los canales actuales son web, teléfono y mostrador. Confirmar fechas de recogida y devolución con hora, relación entre cuenta y cliente, datos de compras de vehículos, garantías, cargos configurables, plazos, actas, facturación consolidada y almacenamiento privado de evidencias.
+Decisiones cerradas en la Fase 3:
+
+- Las tarifas viven en cada `vehiculo` (`tarifa_dia`, `tarifa_semana`, `tarifa_mes`). No hay tabla de tarifas ni tarifa por categoría.
+- `seguro` es 1:N por `seguro.id_vehiculo`; `vehiculo` ya no tiene `id_seguro`.
+- Las multas son un `incidente` con `tipo = "multa"`.
+- Garantía, adelanto y saldo son `pago` según `concepto` / `tipo_pago`.
+- Una factura respalda varios pagos (`pago.id_factura`); `factura` no tiene `id_pago`.
+- Traslados y temporadas ya tienen tabla (`traslado`, `temporada`).
+
+Sigue sin tabla en el esquema:
+
+| Entidad | Qué falta definir |
+| --- | --- |
+| Repuestos (`parts`) | Existencia, consumo en taller y mínimo para alertas |
+| Bitácora (`audit`) | Usuario, fecha y hora, acción, valor anterior y nuevo. Solo lectura |
+| Caja (`register`) | Fecha, empleado, sucursal, consolidación por método, contado y diferencia |
+| Documentos | Tipo, vehículo, vencimiento, alerta anticipada y evidencia privada |
+| Notificaciones | Evento, destinatario y entrega del aviso |
+| Conductores adicionales | Cliente o reserva y licencia con vigencia |
+| Bloqueos de cliente | Cliente o empresa, motivo y estado que impide reservar |
+| Cliente empresa | `razon_social` / `nit` quedan fuera de alcance por ahora |
+
+`parts`, `register` y `audit` se muestran en el panel con estado **“Pendiente de definición”**.
 
 ## Backend
 
-El adaptador reutiliza las rutas existentes de autenticación y listado de vehículos. Hace falta diseñar o conectar los contratos de catálogo público, disponibilidad, detalle y tarifas, reservas y extras, gestión de clientes y perfil, anticipos y demás pagos, recuperación de contraseña y doble autenticación, operación de sucursales, documentos, talleres, incidentes, facturas y reportes. La vista web no sustituye la comprobación de permisos ni la exclusión de reservas simultáneas en el servidor.
+El adaptador reutiliza las rutas existentes de autenticación y listado de vehículos. Contratos que el backend debe respetar:
+
+- `vehiculo`: `id_vehiculo`, tarifas, `tipo_combustible`, `transmision`, `imagen_url`; **sin `id_seguro`**.
+- `seguro[]` por vehículo (join por `seguro.id_vehiculo`).
+- `reserva`: `id_vehiculo`, `fecha_inicio`, `fecha_fin`, `id_temporada`, `descuento`; sin `placa` ni `id_categoria`. `terminos_aceptados` vive en `contrato`.
+- `pago` sin `id_usuario`; `factura` se enlaza con `pago.id_factura`.
+- `cliente.nombre` / `cliente.apellido`; `categoria.experiencia_minima_anos`; `modelo.nombre_modelo`; `extra.costo_unitario`.
+- `sucursal_horario.dia_semana` 1–7; `sucursal.telefono` no existe (va en `sucursal_telefono`).
+- `mantenimiento.id_vehiculo`; `devolucion.cargos_adicionales`.
+- `POST /auth/recover` con `{ identifier }` para la recuperación real. En modo demo la pantalla `/recuperar` no envía correo.
+
+Además falta diseñar o conectar: catálogo público, disponibilidad, detalle y tarifas, reservas y extras, gestión de clientes y perfil, anticipos y demás pagos, doble autenticación, operación de sucursales, documentos, talleres, incidentes, facturas y reportes. La vista web no sustituye la comprobación de permisos ni la exclusión de reservas simultáneas en el servidor.
+
+## Última tanda de cierre del frontend
+
+Estas pantallas ya tienen interfaz y persisten en `localStorage` mientras `NEXT_PUBLIC_USE_MOCKS` no sea `"false"`. El backend debe exponer el CRUD equivalente:
+
+| Tabla | Pantalla | Clave local | Endpoints esperados |
+| --- | --- | --- | --- |
+| `seguro` | Flota → detalle del vehículo | `auto-card.v2.insurance` | `GET/POST /vehicles/{id}/insurance`, `DELETE /insurance/{id}` |
+| `vehiculo_accesorio` | Flota → detalle del vehículo | `auto-card.v2.accessories` | `GET/POST /vehicles/{id}/accessories`, `DELETE /accessories/{id}` |
+| `sucursal_telefono` | Sucursales y categorías | `auto-card.v2.configuration.phones` | `GET/POST/PATCH/DELETE /branches/{id}/phones` |
+| `temporada` | Tarifas y extras | `auto-card.v2.configuration.seasons` | `GET/POST/PATCH/DELETE /seasons` |
+| `traslado` | Flota → traslados | `auto-card.v2.transfers` | `GET/POST /transfers`, `PATCH /transfers/{id}/complete` |
+
+Reglas que el backend debe replicar: una temporada no puede tener fecha final anterior al inicio ni porcentaje negativo; el teléfono no puede estar vacío; un traslado exige sucursal de origen distinta del destino, fecha de salida y un vehículo que no esté ya `en_traslado`. Al completar el traslado, el vehículo cambia a la sucursal destino y vuelve a `disponible`.
+
 
 La entrega y devolución guardan actas, firmas y fotos de demostración en el navegador. En producción hace falta almacenamiento privado, sincronización y un registro verificable. Los informes de demostración se exportan a Excel (.xlsx) y se pueden imprimir o guardar como PDF desde el navegador.
 
@@ -41,8 +77,8 @@ Se configuraron 21 años como edad mínima, 25 % de adelanto, una ventana de 24 
 
 | Referencia | Qué se puede revisar en la demo |
 | --- | --- |
-| RF001–RF004 | Roles, registro de cuentas y empleados, configuración básica de sucursales, horarios y categorías, y alta y edición de flota. La recuperación real requiere un servicio. |
-| RF005–RF014 | Seguros ya tienen tabla. Documentos adicionales, traslados, historial integral, tarifas por categoría, temporadas, descuentos, bloqueos y conductores adicionales tienen brechas de esquema. Se pueden editar tarifas por placa, extras, datos del cliente y licencia, y consultar el crédito disponible en el esquema actual. |
+| RF001–RF004 | Roles, registro de cuentas y empleados, configuración de sucursales, horarios por día y categorías, y alta y edición de flota con tarifas por vehículo. La pantalla `/recuperar` funciona en modo demo; el envío real requiere el servicio de correo. |
+| RF005–RF014 | Seguros, accesorios, teléfonos de sucursal, traslados y temporadas se administran desde el panel con datos locales. Documentos adicionales, historial integral, descuentos con autorización, bloqueos y conductores adicionales siguen sin estructura. Se pueden editar tarifas por vehículo, extras, datos del cliente y licencia, y consultar el crédito disponible. |
 | RF015–RF019 | Catálogo y búsqueda pública, reserva, desglose, adelanto, vencimiento demo, modificación, extensión, cancelación y reemplazo de la misma categoría. El reembolso se estima y los avisos se integrarán después. |
 | RF020–RF025 | Entrega y devolución locales con evidencia, firma, alertas, cálculo de cargos y cola de limpieza. Se registran pagos y garantías; queda pendiente el reintegro real detallado y el contrato formal. |
 | RF026–RF028 | Factura individual de demostración y saldos por cobrar. Pendientes facturación consolidada, bloqueo por mora y cierre de caja. |

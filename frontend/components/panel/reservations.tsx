@@ -25,18 +25,18 @@ export function StaffReservations({ role }: { role: Role }) {
   if (!resource.value || resource.failed) return <ResourceState {...resource} />;
 
   const { clients, vehicles, reservations } = resource.value;
-  const bookable = vehicles.filter(({ estado, rate }) => estado === "disponible" && rate);
+  const bookable = vehicles.filter(({ estado, tarifa_dia }) => estado === "disponible" && tarifa_dia > 0);
   return <div className="stack">
     {puedeGestionar(role, "reservations") && <section className="panel-card stack">
       <h2>{t("Crear reserva")}</h2>
       <div className="field-grid">
         <label>{t("Cliente")}<select value={client} onChange={(event) => { setClient(event.target.value); setCreating(false); }}>
           <option value="">{t("Elegir cliente")}</option>
-          {clients.map((item) => <option key={item.id_cliente} value={item.id_cliente}>{item.nombres} {item.apellido_paterno}</option>)}
+          {clients.map((item) => <option key={item.id_cliente} value={item.id_cliente}>{item.nombre} {item.apellido}</option>)}
         </select></label>
         <label>{t("Vehículo")}<select value={plate} onChange={(event) => { setPlate(event.target.value); setCreating(false); }}>
           <option value="">{t("Elige un vehículo")}</option>
-          {bookable.map((item) => <option key={item.placa} value={item.placa}>{item.model.marca} {item.model.nombre} · {item.placa}</option>)}
+          {bookable.map((item) => <option key={item.placa} value={item.placa}>{item.model.marca} {item.model.nombre_modelo} · {item.placa}</option>)}
         </select></label>
       </div>
       <button className="button secondary" disabled={!client || !plate} onClick={() => setCreating(!creating)}>{t(creating ? "Volver" : "Siguiente")}</button>

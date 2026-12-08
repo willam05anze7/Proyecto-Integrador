@@ -14,7 +14,7 @@ export function ProfilePage() {
 }
 
 const fields = [
-  ["nombres", "Nombres", "text"], ["apellido_paterno", "Apellido paterno", "text"],
+  ["nombre", "Nombre", "text"], ["apellido", "Apellido", "text"],
   ["numero_documento", "Documento", "text"], ["telefono", "Teléfono", "tel"],
   ["email", "Correo", "email"], ["fecha_nacimiento", "Fecha de nacimiento", "date"],
   ["numero_licencia", "Licencia de conducir", "text"], ["vencimiento_licencia", "Vencimiento de licencia", "date"],
@@ -39,7 +39,7 @@ export function ClientForm({ client, afterSave }: { client: Client; afterSave?: 
   return <form className="panel-card stack" onSubmit={(event) => void submit(event)}>
     <h2>{t("Datos personales")}</h2>
     <div className="field-grid">{fields.map(([key, label, type]) => (
-      <label key={key}>{t(label)}<input name={key} type={type} defaultValue={client[key]} required={key === "nombres" || key === "apellido_paterno"} /></label>
+      <label key={key}>{t(label)}<input name={key} type={type} defaultValue={client[key]} required={key === "nombre" || key === "apellido"} /></label>
     ))}</div>
     {message && <p className={message.kind === "error" ? "error" : "status"} role={message.kind === "error" ? "alert" : "status"}>{message.text}</p>}
     <button className="button" disabled={busy}>{t("Guardar")}</button>

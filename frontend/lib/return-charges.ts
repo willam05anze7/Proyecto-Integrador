@@ -27,6 +27,8 @@ export function calculateReturnCharges(input: ReturnInput, rates: ReturnRates) {
   };
 }
 
+export type ReturnCharges = ReturnType<typeof calculateReturnCharges>;
+
 export function readFuel(value: string) {
   if (value.toLowerCase() === "lleno") return 100;
   const percent = Number(value.replace("%", ""));

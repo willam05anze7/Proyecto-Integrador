@@ -2,17 +2,16 @@ import { rentals, returns } from "../mocks/operations";
 import { formatDateTime, readLocalDateTime, TIME_ZONE } from "../../lib/format";
 import { calculateAdvance } from "../../lib/advance";
 import { readStored, saveStored } from "./browser-storage";
-import { calculateReturnCharges, readFuel } from "../../lib/return-charges";
+import { calculateReturnCharges, readFuel, type ReturnCharges } from "../../lib/return-charges";
 import { getChargeRates } from "./configuration.service";
 import { getDemoFleet, getVehicleByPlate, updateDemoVehicle } from "./catalog.service";
 import { saveDraft } from "./drafts.service";
 import { getPayments, getReservationDates, getReservations } from "./rental.service";
+import type { Contrato } from "../models/schema";
+import type { Rental, ReturnRecord } from "../models/demo";
 
-type Rental = (typeof rentals)[number];
-type Returned = (typeof returns)[number] & Partial<ReturnType<typeof calculateReturnCharges>>;
-type Contract = { id_contrato: number; fecha_firma: string; terminos_aceptados: boolean; id_alquiler: number };
-type HandoverStore = { rentals: Rental[]; returns: Returned[]; contracts: Contract[] };
-const key = "auto-card.handover";
+type HandoverStore = { rentals: Rental[]; returns: ReturnRecord[]; contracts: Contrato[] };
+const key = "auto-card.v2.handover";
 
 export function getHandoverHistory() {
   return readStored<HandoverStore>(key, { rentals, returns, contracts: [] });
@@ -74,12 +73,12 @@ async function recordHandover(history: HandoverStore, evidence: Evidence) {
   }
   const payments = (await getPayments()).filter(({ id_reserva }) => id_reserva === evidence.reference);
   const paid = (type: string) => payments.filter(({ tipo_pago }) => tipo_pago === type).reduce((total, item) => total + item.monto, 0);
-  if (paid("adelanto") < calculateAdvance(reservation.costo_total) || paid("garantía") < (vehicle.monto_garantia ?? 0)) throw new Error("invalidHandover");
+  if (paid("adelanto") < calculateAdvance(reservation.costo_total) || paid("garantía") < vehicle.monto_garantia) throw new Error("invalidHandover");
   const id = Math.max(0, ...history.rentals.map(({ id_alquiler }) => id_alquiler)) + 1;
   const fecha_alquiler = nowWithoutZone();
-  const rental = { id_alquiler: id, id_reserva: evidence.reference, id_usuario: evidence.userId, id_sucursal: vehicle.id_sucursal,
+  const rental: Rental = { id_alquiler: id, id_reserva: evidence.reference, id_usuario: evidence.userId, id_sucursal: vehicle.id_sucursal,
     fecha_alquiler, kilometraje_entrega: evidence.mileage, combustible_entrega: evidence.fuel };
-  const contract = { id_contrato: id, id_alquiler: id, fecha_firma: fecha_alquiler.slice(0, 10), terminos_aceptados: true };
+  const contract: Contrato = { id_contrato: id, id_alquiler: id, fecha_firma: fecha_alquiler.slice(0, 10), terminos_aceptados: true };
   await saveDraft(`handover-evidence-${id}`, [...evidence.entries, ["fecha", formatDateTime(new Date())]]);
   saveStored(key, { ...history, rentals: [...history.rentals, rental], contracts: [...history.contracts, contract] });
   const fleetRecord = getDemoFleet().find(({ placa }) => placa === reservation.placa);
@@ -93,7 +92,7 @@ async function recordReturn(history: HandoverStore, evidence: Evidence) {
   const schedule = await getReservationDates(rental.id_reserva);
   if (!schedule) throw new Error("missingDates");
   const fields = new Map(evidence.entries);
-  const charges = calculateReturnCharges({
+  const charges: ReturnCharges = calculateReturnCharges({
     deliveryTime: readLocalDateTime(rental.fecha_alquiler).getTime(),
     scheduledReturn: readLocalDateTime(schedule.dropoff).getTime(),
     actualReturn: Date.now(), deliveryMileage: rental.kilometraje_entrega, returnMileage: evidence.mileage,
@@ -102,8 +101,12 @@ async function recordReturn(history: HandoverStore, evidence: Evidence) {
     damage: Number(fields.get("damage") ?? 0),
   }, getChargeRates());
   const id = Math.max(0, ...history.returns.map(({ id_devolucion }) => id_devolucion)) + 1;
-  const returned = { id_devolucion: id, id_alquiler: evidence.reference, fecha_devolucion: nowWithoutZone(),
-    kilometraje_devolucion: evidence.mileage, combustible_devolucion: evidence.fuel, garantia_devuelta: false, ...charges };
+  const returned: ReturnRecord = {
+    id_devolucion: id, id_alquiler: evidence.reference, fecha_devolucion: nowWithoutZone(),
+    kilometraje_devolucion: evidence.mileage, combustible_devolucion: evidence.fuel,
+    cargos_adicionales: Object.values(charges).reduce((total, amount) => total + amount, 0),
+    garantia_devuelta: false,
+  };
   await saveDraft(`return-evidence-${id}`, [...evidence.entries, ["fecha", formatDateTime(new Date())]]);
   saveStored(key, { ...history, returns: [...history.returns, returned] });
   const reservation = (await getReservations()).find(({ id_reserva }) => id_reserva === rental.id_reserva);

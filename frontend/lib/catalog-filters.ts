@@ -19,12 +19,12 @@ export function filterCatalog(vehicles: CatalogVehicle[], search: ReturnType<typ
   const min = Number(search.minPrice);
   const max = search.maxPrice ? Number(search.maxPrice) : Infinity;
   return vehicles.filter((vehicle) => {
-    const title = `${vehicle.model.marca} ${vehicle.model.nombre} ${vehicle.anio ?? ""}`.toLowerCase();
-    const price = vehicle.rate?.precio_dia;
+    const title = `${vehicle.model.marca} ${vehicle.model.nombre_modelo} ${vehicle.anio ?? ""}`.toLowerCase();
+    const price = vehicle.tarifa_dia;
     return title.includes(search.query.toLowerCase())
       && (!search.branch || String(vehicle.id_sucursal) === search.branch)
       && (!search.category || String(vehicle.id_categoria) === search.category)
-      && (!search.fuel || vehicle.combustible === search.fuel)
+      && (!search.fuel || vehicle.tipo_combustible === search.fuel)
       && (!(search.minPrice || search.maxPrice) || (price !== undefined && price >= min && price <= max));
   });
 }

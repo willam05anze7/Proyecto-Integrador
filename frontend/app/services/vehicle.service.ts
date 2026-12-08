@@ -5,17 +5,22 @@ function isFleetVehicle(value: unknown): value is FleetVehicle {
   if (typeof value !== "object" || value === null) return false;
   const vehicle = value as Record<string, unknown>;
   return (
+    typeof vehicle.id_vehiculo === "number" &&
     typeof vehicle.placa === "string" &&
     (typeof vehicle.anio === "number" || vehicle.anio === null) &&
     (typeof vehicle.color === "string" || vehicle.color === null) &&
     (typeof vehicle.kilometraje_actual === "number" || vehicle.kilometraje_actual === null) &&
     (typeof vehicle.monto_garantia === "number" || vehicle.monto_garantia === null) &&
+    typeof vehicle.tarifa_dia === "number" &&
+    typeof vehicle.tarifa_semana === "number" &&
+    typeof vehicle.tarifa_mes === "number" &&
     (typeof vehicle.sector_estacionamiento === "string" || vehicle.sector_estacionamiento === null) &&
     (typeof vehicle.estado === "string" || vehicle.estado === null) &&
     typeof vehicle.id_modelo === "number" &&
     typeof vehicle.id_sucursal === "number" &&
     typeof vehicle.id_categoria === "number" &&
-    (typeof vehicle.id_seguro === "number" || vehicle.id_seguro === null) &&
+    typeof vehicle.tipo_combustible === "string" &&
+    typeof vehicle.transmision === "string" &&
     (typeof vehicle.imagen_url === "string" || vehicle.imagen_url === null) &&
     typeof vehicle.marca === "string" &&
     typeof vehicle.modelo === "string" &&

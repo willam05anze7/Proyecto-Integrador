@@ -23,6 +23,8 @@ import { ClientDirectory } from "./client-directory";
 import { Decisions } from "./decisions";
 import { EmployeeForm } from "./employee-form";
 import { FleetForm } from "./fleet-form";
+import { FleetDetails } from "./fleet-details";
+import { Transfers } from "./transfers";
 import { HandoverHistory } from "./handover-history";
 import { OperationsDraft } from "./operations-draft";
 import { PaymentForm } from "./payment-form";
@@ -57,10 +59,16 @@ function StaffPanel({ session, module }: { session: Session; module?: Module }) 
 }
 
 function ModuleContent({ session, module }: { session: Session; module: Module }) {
+  const { t } = usePreferences();
   const manages = puedeGestionar(session.role, module);
+  if (pendingDefinition.has(module)) return <PendingDefinition module={module} />;
   if (module === "decisions" || module === "reports") return <Decisions mode={module === "reports" && manages ? "report" : "overview"} />;
   if (!USE_MOCKS) return <ModuleRecords session={session} module={module} />;
-  if (module === "branches" || module === "pricing") return <><ConfigurationPanel section={module} readOnly={!manages} />{module === "pricing" && <ChargeSettings readOnly={!manages} />}</>;
+  if (module === "branches" || module === "pricing") return <>
+    <ConfigurationPanel section={module} readOnly={!manages} />
+    {module === "pricing" && <p className="notice">{t("Las tarifas por día, semana y mes se editan en cada vehículo desde Flota.")}</p>}
+    {module === "pricing" && <ChargeSettings readOnly={!manages} />}
+  </>;
   if (module === "workshop") return <><Workshop role={session.role} /><Incidents role={session.role} context="workshop" /></>;
   if (module === "incidents") return <Incidents role={session.role} context="incidents" />;
   if (module === "reservations") return <StaffReservations role={session.role} />;
@@ -68,6 +76,10 @@ function ModuleContent({ session, module }: { session: Session; module: Module }
   if (module === "receivables") return <ReceivablesPanel />;
   if (module === "late") return <LateReturns />;
   if (module === "clients") return <ClientDirectory session={session} />;
+  if (module === "fleet") return <>
+    <ModuleRecords session={session} module={module} />
+    <Transfers role={session.role} userId={session.userId} />
+  </>;
   return <ModuleRecords session={session} module={module} />;
 }
 
@@ -75,19 +87,32 @@ const labels: Record<string, string> = {
   placa: "Placa", anio: "Año", estado: "Estado", kilometraje_actual: "Kilometraje",
   monto_garantia: "Garantía", nombre: "Nombre", usuario: "Usuario", id_rol: "Rol",
   id_sucursal: "Sucursal", direccion: "Dirección", telefono: "Teléfono",
-  precio_dia: "Por día", precio_semana: "Por semana", precio_mes: "Por mes", precio: "Precio",
-  id_reserva: "Reserva", fecha_reserva: "Recogida", fecha_fin: "Devolución", costo_total: "Total del alquiler",
+  tarifa_dia: "Por día", tarifa_semana: "Por semana", tarifa_mes: "Por mes",
+  tipo_combustible: "Tipo de combustible", transmision: "Transmisión", costo_unitario: "Costo unitario",
+  id_reserva: "Reserva", fecha_reserva: "Fecha de reserva", fecha_inicio: "Recogida", fecha_fin: "Devolución",
+  costo_total: "Total del alquiler", descuento: "Descuento",
   concepto: "Concepto", metodo_pago: "Método", monto: "Monto (Bs.)",
   razon_social: "Razón social", nit: "NIT", limite_credito: "Límite de crédito", plazo_credito: "Plazo",
-  nextPickup: "Próxima salida", tipo: "Tipo de incidente", descripcion: "Descripción", ubicacion: "Ubicación", fecha: "Fecha",
-  dia_inicio: "Desde", dia_fin: "Hasta", hora_apertura: "Apertura", hora_cierre: "Cierre",
+  nextPickup: "Próxima salida", tipo: "Tipo de incidente", descripcion: "Descripción", ubicacion: "Ubicación", fecha_hora: "Fecha",
+  dia_semana: "Día", hora_apertura: "Apertura", hora_cierre: "Cierre", horario_atencion: "Horario de atención",
 };
+
+const pendingDefinition = new Set<Module>(["parts", "register", "audit"]);
 
 const pending: Partial<Record<Module, string>> = {
   reservations: "Gestión de reservas y reemplazo de vehículo", handover: "Firma y contrato con validez pendientes", late: "Alertas de devolución", workshop: "Registro de taller e historial",
-  parts: "Inventario de repuestos", incidents: "Evidencia, seguimiento y multas", invoices: "Comprobantes y facturación",
-  receivables: "Antigüedad de deuda y bloqueo", register: "Conciliación y cierre de caja", audit: "Registro de auditoría",
+  incidents: "Evidencia, seguimiento y multas", invoices: "Comprobantes y facturación",
+  receivables: "Antigüedad de deuda y bloqueo",
 };
+
+function PendingDefinition({ module }: { module: Module }) {
+  const { t } = usePreferences();
+  return <section className="panel-card stack" role="status">
+    <h2>{t(modules[module])}</h2>
+    <p className="status">{t("Pendiente de definición")}</p>
+    <p className="muted">{t("Este módulo no tiene una tabla en el esquema actual. Se mostrará cuando el backend defina su estructura.")}</p>
+  </section>;
+}
 
 function ModuleRecords({ session, module }: { session: Session; module: Module }) {
   const { t, error } = usePreferences();
@@ -119,6 +144,7 @@ function ModuleRecords({ session, module }: { session: Session; module: Module }
     {resource.value.length ? <div className="category-list">
       {resource.value.map((record, index) => <article className="panel-card" key={index}>
         <dl className="breakdown">{Object.entries(record).filter(([key, value]) => Object.hasOwn(labels, key) && value !== undefined).map(([key, value]) => <div key={key}><dt>{t(labels[key])}</dt><dd>{key === "nextPickup" ? formatDateTime(readLocalDateTime(String(value))) : t(String(value))}</dd></div>)}</dl>
+        {module === "fleet" && <FleetDetails vehicleId={(record as VehicleRecord).id_vehiculo} readOnly={!manages} />}
         {module === "fleet" && manages && <button className="button secondary" onClick={() => setEditor({ vehicle: record as VehicleRecord })}>{t("Modificar")}</button>}
         {module === "cleaning" && manages && <button className="button" onClick={() => void markClean(record as VehicleRecord)}>{t("Marcar como limpio")}</button>}
       </article>)}

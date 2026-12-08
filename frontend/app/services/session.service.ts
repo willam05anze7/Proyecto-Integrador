@@ -1,6 +1,6 @@
 import { DEMO_RULES, HOUR_IN_MILLISECONDS, ROLE_COOKIE, ROLE_COOKIE_MAX_AGE } from "../../lib/constants";
 import { demoRoleIds, identifyRole, roles, type Role } from "../../lib/permissions";
-import { getCurrentUser, login, logout, register } from "./auth.service";
+import { getCurrentUser, login, logout, register, requestApi } from "./auth.service";
 import { clearStored, readStored, saveStored } from "./browser-storage";
 import { USE_MOCKS } from "./catalog.service";
 import { saveClient } from "./rental.service";
@@ -72,10 +72,21 @@ export async function createAccount(input: { name: string; username: string; pas
   const accounts = readStored<DemoAccount[]>(accountKey, []);
   if (accounts.some(({ usuario }) => usuario === input.username)) throw new Error("duplicateAccount");
   const [first, ...last] = input.name.trim().split(/\s+/);
-  const clientId = await saveClient({ id_cliente: 0, nombres: first, apellido_paterno: last.join(" "), tipo_cliente: "persona" });
+  const clientId = await saveClient({
+    id_cliente: 0, tipo_documento: "CI", numero_documento: `DEMO-${Date.now()}`,
+    nombre: first || input.username, apellido: last.join(" "), telefono: "",
+    email: `${input.username}@demo.local`, password: "", fecha_nacimiento: "", tipo_cliente: "persona",
+    numero_licencia: "", vencimiento_licencia: "", estado: "activo", limite_credito: null,
+    plazo_credito: null, auth_user_id: null,
+  });
   const password = await passwordDigest(input.password);
   saveStored(accountKey, [...accounts, { usuario: input.username, nombre: input.name, password, id_cliente: clientId }]);
   return saveSession({ name: input.name, userId: clientId + Object.keys(roles).length, clientId, role: "customer" }, false);
+}
+
+export async function requestPasswordRecovery(identifier: string) {
+  if (!identifier.trim()) throw new Error("missingEmail");
+  if (!USE_MOCKS) await requestApi("/auth/recover", { method: "POST", body: JSON.stringify({ identifier }) });
 }
 
 export async function signIn(input: { username: string; password: string; remember: boolean }) {

@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useState, type FormEvent } from "react";
 import { getCatalogOptions, getVehicleByPlate } from "../../app/services/catalog.service";
 import { createReservation, getClients, isVehicleAvailable, saveClient } from "../../app/services/rental.service";
+import { findSeasonForDate } from "../../app/services/configuration.service";
 
 import { DEMO_RULES } from "../../lib/constants";
 import { formatMoney } from "../../lib/format";
@@ -44,13 +45,14 @@ export function Booking({ clientId, plate, channel, onSaved }: { clientId?: numb
   if (!plate) return <main className="container page"><Link className="button" href="/catalogo">{t("Elige un vehículo")}</Link></main>;
   if (!resource.value || resource.failed) return <main className="container page"><ResourceState {...resource} /></main>;
   const { vehicle, extras, client } = resource.value;
-  if (!vehicle?.rate || vehicle.estado !== "disponible") return <main className="container page"><h1>{t("No disponible")}</h1><Link href="/catalogo">{t("Volver")}</Link></main>;
+  if (!vehicle || vehicle.tarifa_dia <= 0 || vehicle.estado !== "disponible") return <main className="container page"><h1>{t("No disponible")}</h1><Link href="/catalogo">{t("Volver")}</Link></main>;
 
   const birth = enteredBirth || client?.fecha_nacimiento || "";
-  const extraTotal = extras.reduce((total, item) => total + item.precio * (selected[item.id_extra] ?? 0), 0);
+  const extraTotal = extras.reduce((total, item) => total + item.costo_unitario * (selected[item.id_extra] ?? 0), 0);
+  const season = dates.pickup ? findSeasonForDate(dates.pickup) : undefined;
   const quote = step === 2 && !validateDates(dates.pickup, dates.dropoff) ? quoteRental({
-    ...dates, day: vehicle.rate.precio_dia, week: vehicle.rate.precio_semana, month: vehicle.rate.precio_mes,
-    extras: extraTotal, guarantee: vehicle.monto_garantia ?? 0,
+    ...dates, day: vehicle.tarifa_dia, week: vehicle.tarifa_semana, month: vehicle.tarifa_mes,
+    extras: extraTotal, guarantee: vehicle.monto_garantia, seasonPercent: season?.porcentaje_incremento,
   }) : undefined;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -58,21 +60,22 @@ export function Booking({ clientId, plate, channel, onSaved }: { clientId?: numb
     setMessage("");
     setBusy(true);
     try {
+      if (!vehicle) throw new Error("unavailable");
       if (step === 0 || step === 2) {
         const invalid = validateDates(dates.pickup, dates.dropoff);
         if (invalid) throw new Error(invalid);
-        if (!(await isVehicleAvailable(plate, dates))) throw new Error("unavailable");
+        if (!(await isVehicleAvailable(vehicle.id_vehiculo, dates))) throw new Error("unavailable");
       }
       if (step < 2) { setStep(step + 1); return; }
-      if (!quote || !accepted || !vehicle || !client) throw new Error("servicePending");
+      if (!quote || !accepted || !client) throw new Error("servicePending");
       if (client.estado === "bloqueado") throw new Error("blocked");
       if (!isOfAge(birth)) throw new Error("age");
       if (!client.fecha_nacimiento) await saveClient({ ...client, fecha_nacimiento: birth });
       const items = extras.flatMap(({ id_extra }) => selected[id_extra] ? [{ id_extra, cantidad: selected[id_extra] }] : []);
       setReservation(await createReservation({
-        canal: channel, estado: "pendiente de adelanto", terminos_aceptados: accepted,
+        canal: channel, estado: "pendiente de adelanto", id_temporada: season?.id_temporada ?? null, descuento: 0,
         costo_total: quote.total, precio_aplicado: quote.base, id_cliente: client.id_cliente,
-        id_categoria: vehicle.id_categoria, placa: plate,
+        id_vehiculo: vehicle.id_vehiculo,
       }, dates, items));
       onSaved?.();
     } catch (reason) { setMessage(error(reason)); }
@@ -91,15 +94,16 @@ export function Booking({ clientId, plate, channel, onSaved }: { clientId?: numb
     <form className="panel-card stack" onSubmit={(event) => void submit(event)}>
       <h2>{t(steps[step])}</h2>
       {step === 0 && <>
-        <strong>{vehicle.model.marca} {vehicle.model.nombre}</strong>
+        <strong>{vehicle.model.marca} {vehicle.model.nombre_modelo}</strong>
         <label>{t("Recogida")}<input type="datetime-local" required value={dates.pickup} onChange={(event) => setDates({ ...dates, pickup: event.target.value })} /></label>
         <label>{t("Devolución")}<input type="datetime-local" required value={dates.dropoff} onChange={(event) => setDates({ ...dates, dropoff: event.target.value })} /></label>
       </>}
       {step === 1 && extras.map((item) => <label className="extra-row" key={item.id_extra}>
-        <span>{t(item.nombre)} · {formatMoney(item.precio)}</span>
+        <span>{t(item.nombre)} · {formatMoney(item.costo_unitario)}</span>
         <input type="number" min="0" step="1" value={selected[item.id_extra] ?? 0} onChange={(event) => setSelected({ ...selected, [item.id_extra]: Number(event.target.value) })} />
       </label>)}
       {step === 2 && <>
+        {season && <p className="notice">{t("Temporada aplicada")}: {t(season.nombre)} · {season.porcentaje_incremento}%</p>}
         {quote && <QuoteBreakdown quote={quote} />}
         <label>{t("Fecha de nacimiento")} ({DEMO_RULES.minimumAge}+)<input type="date" value={birth} onChange={(event) => setEnteredBirth(event.target.value)} required /></label>
         <details><summary>{t("Demostración")}</summary><p>{t("La reserva de demostración no genera cobros reales.")}</p></details>

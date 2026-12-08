@@ -14,6 +14,7 @@ type QuotationInput = {
   extras: number;
   guarantee: number;
   season?: number;
+  seasonPercent?: number;
   charges?: number;
   discount?: number;
 };
@@ -29,7 +30,7 @@ export function quoteRental(input: QuotationInput) {
     rates.push(Math.min(...candidates));
   }
   const base = rates[days];
-  const season = input.season ?? 0;
+  const season = (input.season ?? 0) + (input.seasonPercent ? Math.round(base * input.seasonPercent) / 100 : 0);
   const charges = input.charges ?? 0;
   const discount = input.discount ?? 0;
   const total = Math.max(0, base + season + input.extras + charges - discount);
