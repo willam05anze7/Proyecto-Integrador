@@ -3,10 +3,10 @@ const { readFileSync } = require("node:fs");
 const { test } = require("node:test");
 const ts = require("typescript");
 
-require.extensions[".ts"] = (module, filename) => {
+require.extensions[".ts"] = (testModule, filename) => {
   const source = readFileSync(filename, "utf8");
   const result = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
-  module._compile(result.outputText, filename);
+  testModule._compile(result.outputText, filename);
 };
 
 const { identifyRole, canAccess, accessLevel, puedeGestionar, modules, permissions } = require("../lib/permissions.ts");
@@ -16,6 +16,133 @@ const { advanceExpiresAt, advanceIsExpired } = require("../lib/advance.ts");
 const { safeRedirect } = require("../lib/navigation.ts");
 const { filterCatalog, readSearch } = require("../lib/catalog-filters.ts");
 const { isUserProfile, profileRole } = require("../lib/web-auth.ts");
+
+test("remote operations read candidate and rental contracts and preserve backend outages", async (context) => {
+  const { remoteOperations } = require("../app/services/remote-operations.service.ts");
+  const previousMode = process.env.NEXT_PUBLIC_USE_MOCKS;
+  const previousFetch = global.fetch;
+  context.after(() => {
+    if (previousMode === undefined) delete process.env.NEXT_PUBLIC_USE_MOCKS;
+    else process.env.NEXT_PUBLIC_USE_MOCKS = previousMode;
+    global.fetch = previousFetch;
+  });
+  process.env.NEXT_PUBLIC_USE_MOCKS = "false";
+  const candidate = {
+    reservation_id: 9, vehicle_id: 7, revision: "r1", starts_at: "2026-12-08T12:00:00Z",
+    ends_at: "2026-12-09T12:00:00Z",
+    requirements: [
+      { code: "licencia", status: "incumplido" },
+      { code: "garantia", status: "no_verificable" },
+    ],
+  };
+  const rental = {
+    rental_id: 3, reservation_id: 9, vehicle_id: 7, revision: "r2",
+    due_at: candidate.ends_at, state: "activo", contract: null, original_inspection: null,
+  };
+  const responses = new Map([
+    ["/api/operations/deliveries/candidates", [candidate]],
+    ["/api/operations/rentals?active=true", [rental]],
+    ["/api/operations/rentals/3", rental],
+  ]);
+  global.fetch = async (path, options) => {
+    assert.equal(options.cache, "no-store");
+    assert.ok(responses.has(path), `Unexpected operation URL ${path}`);
+    return Response.json(responses.get(path));
+  };
+  assert.deepEqual(await remoteOperations.candidates(), [candidate]);
+  assert.deepEqual(await remoteOperations.rentals(), [rental]);
+  assert.deepEqual(await remoteOperations.rental(3), rental);
+
+  global.fetch = async () => Response.json({ detail: "Dependencia pendiente" }, { status: 503 });
+  await assert.rejects(remoteOperations.candidates(), { status: 503 });
+  process.env.NEXT_PUBLIC_USE_MOCKS = "true";
+  global.fetch = () => assert.fail("The remote service must stay isolated in demo mode");
+  await assert.rejects(remoteOperations.rentals(), { status: 404 });
+});
+
+test("remote operations reject incomplete receipts and preserve pending amounts", async (context) => {
+  const { remoteOperations } = require("../app/services/remote-operations.service.ts");
+  context.mock.method(global, "fetch", async () => Response.json(response));
+  const previousMode = process.env.NEXT_PUBLIC_USE_MOCKS;
+  context.after(() => {
+    if (previousMode === undefined) delete process.env.NEXT_PUBLIC_USE_MOCKS;
+    else process.env.NEXT_PUBLIC_USE_MOCKS = previousMode;
+  });
+  process.env.NEXT_PUBLIC_USE_MOCKS = "false";
+  const pending = { concept: "danos", status: "pendiente", amount: null, currency: "BOB",
+    quantity: "1", unit: "observacion", rate: null, reason: "requiere_determinacion_autorizada" };
+  const receipt = { return_id: 7, rental_id: 3, received_at: "2026-12-08T12:00:00Z",
+    financial_status: "no_liquidado", vehicle_status: "en taller", charges: [pending] };
+  let response = receipt;
+  assert.deepEqual((await remoteOperations.confirmReturn(3, {})).charges, [pending]);
+  response = { ...receipt, charges: [{ ...pending, amount: "0" }] };
+  await assert.rejects(remoteOperations.confirmReturn(3, {}), { status: 502 });
+  response = { ...receipt, financial_status: "liquidado" };
+  await assert.rejects(remoteOperations.confirmReturn(3, {}), { status: 502 });
+  response = { ...receipt, rental_id: 4 };
+  await assert.rejects(remoteOperations.confirmReturn(3, {}), { status: 502 });
+  response = { released: false, vehicle_status: "en taller", task: { id: "id", vehicle_id: 5,
+    state: "pendiente", next_pickup_at: null } };
+  await assert.rejects(remoteOperations.completeCleaning("id", "key"), { status: 502 });
+});
+
+test("the operations proxy keeps session, origins, multipart limits and 503 responses", async (context) => {
+  const { NextRequest } = require("next/server");
+  const { GET, POST } = require("../app/api/operations/[...segments]/route.ts");
+  const previousMode = process.env.NEXT_PUBLIC_USE_MOCKS;
+  context.after(() => {
+    if (previousMode === undefined) delete process.env.NEXT_PUBLIC_USE_MOCKS;
+    else process.env.NEXT_PUBLIC_USE_MOCKS = previousMode;
+  });
+  process.env.NEXT_PUBLIC_USE_MOCKS = "false";
+  const site = "https://web.example.test";
+  const session = `autoruta_session=s1_${"a".repeat(43)}`;
+  const cookie = `${session}; auto-card.role=owner`;
+  const contentType = "multipart/form-data; boundary=EvidenceBoundary";
+  const params = (...segments) => ({ params: Promise.resolve({ segments }) });
+  const fetcher = context.mock.method(global, "fetch", async (url, init) => {
+    assert.equal(init.headers.get("Cookie"), session);
+    const route = new URL(url);
+    if (init.method === "GET") {
+      assert.equal(route.pathname + route.search, "/api/v1/rentals?active=true&limit=26");
+    } else {
+      assert.equal(route.pathname, "/api/v1/operation-evidence");
+      assert.equal(init.headers.get("Content-Type"), contentType);
+      assert.equal(await init.body.text(), "--EvidenceBoundary--");
+    }
+    return Response.json({ detail: "Autoridad no disponible" }, { status: 503 });
+  });
+  const rentalUrl = site + "/api/operations/rentals?active=true&limit=26";
+  assert.equal((await GET(new NextRequest(rentalUrl), params("rentals"))).status, 401);
+  assert.equal((await GET(new NextRequest(rentalUrl, { headers: { Cookie: cookie } }), params("rentals", "unknown"))).status, 404);
+  const upstream = await GET(new NextRequest(rentalUrl, { headers: { Cookie: cookie } }), params("rentals"));
+  assert.equal(upstream.status, 503);
+  assert.equal(upstream.headers.get("Cache-Control"), "no-store");
+  assert.deepEqual(await upstream.json(), { detail: "Autoridad no disponible" });
+  const evidence = (body, origin = site) => new NextRequest(site + "/api/operations/operation-evidence", {
+    method: "POST", body, headers: { Cookie: cookie, Origin: origin, "Content-Type": contentType },
+  });
+  assert.equal((await POST(evidence("--EvidenceBoundary--", "https://other.test"), params("operation-evidence"))).status, 403);
+  assert.equal((await POST(evidence(new Uint8Array(5 * 1024 * 1024 + 16385)), params("operation-evidence"))).status, 413);
+  assert.equal((await POST(evidence("--EvidenceBoundary--"), params("operation-evidence"))).status, 503);
+  assert.equal(fetcher.mock.callCount(), 2);
+});
+
+test("real operation presentation grants consultation and writes to the corresponding roles", (context) => {
+  const previousMode = process.env.NEXT_PUBLIC_USE_MOCKS;
+  context.after(() => {
+    if (previousMode === undefined) delete process.env.NEXT_PUBLIC_USE_MOCKS;
+    else process.env.NEXT_PUBLIC_USE_MOCKS = previousMode;
+  });
+  process.env.NEXT_PUBLIC_USE_MOCKS = "false";
+  assert.equal(accessLevel("owner", "handover"), "consulta");
+  assert.equal(accessLevel("owner", "cleaning"), "consulta");
+  assert.equal(canAccess("handover", "handover", "payment"), false);
+  assert.equal(puedeGestionar("handover", "returns"), true);
+  assert.equal(accessLevel("handover", "cleaning"), "none");
+  assert.equal(puedeGestionar("maintenance", "cleaning"), true);
+  assert.equal(accessLevel("billing", "handover"), "none");
+});
 
 test("real profiles use the API contract and separate employee and customer roles", () => {
   const profile = { id_perfil: 7, nombre: "Ana", email: "ana@example.test", estado: "activo" };
@@ -116,51 +243,51 @@ test("every module belongs to exactly one group of the matrix", () => {
 
 test("Dueño and Administrador manage admin modules and only consult operations", () => {
   assert.equal(identifyRole(" Dueño "), identifyRole("Administrador"));
-  for (const module of Object.keys(modules)) assert.equal(accessLevel("owner", module) !== "none", true);
-  for (const module of ["reservations", "clients", "fleet", "pricing", "incidents", "reports", "employees"]) {
-    assert.equal(puedeGestionar("owner", module), true, module);
+  for (const moduleName of Object.keys(modules)) assert.equal(accessLevel("owner", moduleName) !== "none", true);
+  for (const moduleName of ["reservations", "clients", "fleet", "pricing", "incidents", "reports", "employees"]) {
+    assert.equal(puedeGestionar("owner", moduleName), true, moduleName);
   }
-  for (const module of ["handover", "returns", "late", "cleaning", "billing", "invoices", "receivables", "register", "workshop", "parts"]) {
-    assert.equal(accessLevel("owner", module), "consulta", module);
-    assert.equal(canAccess("owner", module, "read"), true, module);
-    assert.equal(canAccess("owner", module, "payment"), false, module);
+  for (const moduleName of ["handover", "returns", "late", "cleaning", "billing", "invoices", "receivables", "register", "workshop", "parts"]) {
+    assert.equal(accessLevel("owner", moduleName), "consulta", moduleName);
+    assert.equal(canAccess("owner", moduleName, "read"), true, moduleName);
+    assert.equal(canAccess("owner", moduleName, "payment"), false, moduleName);
   }
   assert.equal(canAccess("owner", "audit", "edit"), false);
 });
 
 test("Mostrador manages reservations, clients and payments, and consults fleet and pricing", () => {
   assert.equal(identifyRole("Vendedor"), "counter");
-  for (const module of ["reservations", "availability", "clients", "billing", "invoices"]) {
-    assert.equal(puedeGestionar("counter", module), true, module);
+  for (const moduleName of ["reservations", "availability", "clients", "billing", "invoices"]) {
+    assert.equal(puedeGestionar("counter", moduleName), true, moduleName);
   }
-  for (const module of ["fleet", "pricing"]) assert.equal(accessLevel("counter", module), "consulta", module);
-  for (const module of ["employees", "reports", "decisions", "incidents", "cleaning", "workshop"]) {
-    assert.equal(accessLevel("counter", module), "none", module);
+  for (const moduleName of ["fleet", "pricing"]) assert.equal(accessLevel("counter", moduleName), "consulta", moduleName);
+  for (const moduleName of ["employees", "reports", "decisions", "incidents", "cleaning", "workshop"]) {
+    assert.equal(accessLevel("counter", moduleName), "none", moduleName);
   }
   assert.equal(canAccess("counter", "reservations", "replace"), true);
   assert.equal(canAccess("counter", "fleet", "edit"), false);
 });
 
 test("Entrega y recepción manages delivery and cleaning and consults three modules", () => {
-  for (const module of ["handover", "returns", "cleaning"]) assert.equal(puedeGestionar("handover", module), true, module);
+  for (const moduleName of ["handover", "returns", "cleaning"]) assert.equal(puedeGestionar("handover", moduleName), true, moduleName);
   assert.equal(canAccess("handover", "handover", "payment"), true);
-  for (const module of ["reservations", "clients", "fleet"]) assert.equal(accessLevel("handover", module), "consulta", module);
+  for (const moduleName of ["reservations", "clients", "fleet"]) assert.equal(accessLevel("handover", moduleName), "consulta", moduleName);
   assert.equal(accessLevel("handover", "billing"), "none");
 });
 
 test("Mantenimiento manages workshop and incidents and only consults fleet", () => {
-  for (const module of ["workshop", "parts", "incidents"]) assert.equal(puedeGestionar("maintenance", module), true, module);
+  for (const moduleName of ["workshop", "parts", "incidents"]) assert.equal(puedeGestionar("maintenance", moduleName), true, moduleName);
   assert.equal(accessLevel("maintenance", "fleet"), "consulta");
   assert.equal(accessLevel("maintenance", "cleaning"), "none");
   assert.equal(canAccess("maintenance", "incidents", "report"), true);
 });
 
 test("Cajero manages payments and cash and consults four modules", () => {
-  for (const module of ["billing", "invoices", "receivables", "register"]) {
-    assert.equal(puedeGestionar("billing", module), true, module);
+  for (const moduleName of ["billing", "invoices", "receivables", "register"]) {
+    assert.equal(puedeGestionar("billing", moduleName), true, moduleName);
   }
-  for (const module of ["reservations", "handover", "clients", "incidents"]) {
-    assert.equal(accessLevel("billing", module), "consulta", module);
+  for (const moduleName of ["reservations", "handover", "clients", "incidents"]) {
+    assert.equal(accessLevel("billing", moduleName), "consulta", moduleName);
   }
   assert.equal(canAccess("billing", "billing", "discount"), true);
   assert.equal(canAccess("billing", "billing", "fine"), true);

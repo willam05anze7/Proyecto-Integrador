@@ -10,11 +10,12 @@ const pageSize = 25;
 const resultLabels = { success: "Correcto", denied: "Denegado", failed: "Fallido", submitted: "Solicitado" };
 const moduleLabels: Record<string, string> = {
   employees: "Empleados", customers: "Clientes", auth: "Autenticación", audit: "Bitácora",
-  branches: "Sucursales", categories: "Categorías", fleet: "Flota",
+  branches: "Sucursales", categories: "Categorías", fleet: "Flota", handover: "Entrega y devolución",
 };
 const entityLabels = { empleado: "Empleado", cliente: "Cliente", sucursal: "Sucursal",
   telefono_sucursal: "Teléfono de sucursal", categoria: "Categoría", vehiculo: "Vehículo", modelo: "Modelo",
-  accesorio: "Accesorio", seguro: "Seguro", documento: "Documento", rastreador: "Rastreador", traslado: "Traslado" };
+  accesorio: "Accesorio", seguro: "Seguro", documento: "Documento", rastreador: "Rastreador", traslado: "Traslado",
+  alquiler: "Alquiler", contrato: "Contrato", acta: "Acta", devolucion: "Devolución", cargo: "Cargo", tarea_limpieza: "Tarea de limpieza" };
 const actionLabels: Record<string, string> = {
   login: "Inicio de sesión", logout: "Cerrar sesión", recover: "Recuperación de contraseña",
   reset_password: "Restablecer contraseña", password_failed: "Credenciales incorrectas",

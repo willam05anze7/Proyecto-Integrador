@@ -3,6 +3,10 @@ from app.models.user import UserProfile
 
 
 PERMISSIONS = {
+    ("deliveries", "confirm"): ("empleado", "handover"),
+    ("returns", "confirm"): ("empleado", "handover"),
+    ("operation_evidence", "write"): ("empleado", "handover"),
+    ("cleaning", "complete"): ("empleado", "maintenance"),
     ("audit", "read"): ("empleado", "owner"),
     ("branches", "read"): ("empleado", "owner"),
     ("branches", "edit"): ("empleado", "owner"),
@@ -29,6 +33,14 @@ def profile_role(profile: UserProfile) -> str | None:
 
 def allows(profile: UserProfile, module: str, action: str) -> bool:
     role = profile_role(profile)
+    if action == "read" and module in {"deliveries", "returns", "operation_evidence"}:
+        return profile.tipo_perfil == "empleado" and profile.estado.strip().casefold() == "activo" and role in {
+            "owner", "handover",
+        }
+    if (module, action) == ("cleaning", "read"):
+        return profile.tipo_perfil == "empleado" and profile.estado.strip().casefold() == "activo" and role in {
+            "owner", "maintenance",
+        }
     if (module, action) == ("fleet", "read"):
         return profile.tipo_perfil == "empleado" and profile.estado.strip().casefold() == "activo" and role in {
             "owner", "counter", "maintenance", "handover",

@@ -38,6 +38,9 @@ class Settings:
         self.transfer_writes_enabled = os.getenv("AUTORUTA_TRANSFER_WRITES_ENABLED") == "true"
         self.vehicle_images_enabled = os.getenv("AUTORUTA_VEHICLE_IMAGES_ENABLED") == "true"
         self.fleet_documents_enabled = os.getenv("AUTORUTA_FLEET_DOCUMENTS_ENABLED") == "true"
+        self.handover_writes_enabled = os.getenv("AUTORUTA_HANDOVER_WRITES_ENABLED") == "true"
+        self.handover_evidence_enabled = os.getenv("AUTORUTA_HANDOVER_EVIDENCE_ENABLED") == "true"
+        self.handover_evidence_bucket = os.getenv("AUTORUTA_HANDOVER_EVIDENCE_BUCKET", "evidencias-operaciones").strip()
         self.session_key = os.getenv("AUTORUTA_SESSION_ENCRYPTION_KEY", "")
         self.session_idle = os.getenv("AUTORUTA_SESSION_IDLE_SECONDS", "")
         self.session_lifetime = os.getenv("AUTORUTA_SESSION_LIFETIME_SECONDS", "")

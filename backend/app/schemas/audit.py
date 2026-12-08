@@ -51,7 +51,8 @@ class AuditEventResponse(BaseModel):
     actor_kind: Literal["empleado", "cliente"] | None
     actor_id: int | None
     entity_kind: Literal["empleado", "cliente", "sucursal", "telefono_sucursal", "categoria",
-                         "vehiculo", "modelo", "accesorio", "seguro", "documento", "rastreador", "traslado"] | None
+                         "vehiculo", "modelo", "accesorio", "seguro", "documento", "rastreador", "traslado",
+                         "alquiler", "contrato", "acta", "devolucion", "cargo", "tarea_limpieza"] | None
     entity_id: int | UUID | None
     before: AuditedValues | None
     after: AuditedValues | None

@@ -10,6 +10,8 @@ API separada del frontend, construida con FastAPI.
 4. Incluye el origen de Next.js en `FRONTEND_ORIGINS`. Usa `APP_ENV=production` con HTTPS para el despliegue.
 5. Configura `NEXT_PUBLIC_USE_MOCKS=false` y `API_SERVER_URL=http://127.0.0.1:8000` en `frontend/.env.local` para probar el acceso real.
 
+Para Entrega y Devolución, conserva `AUTORUTA_HANDOVER_WRITES_ENABLED=false` y `AUTORUTA_HANDOVER_EVIDENCE_ENABLED=false` mientras el paso 08 esté bloqueado. `AUTORUTA_HANDOVER_EVIDENCE_BUCKET=evidencias-operaciones` corresponde al bucket privado propuesto. Los [contratos, endpoints y pasos de verificación del módulo 07](../docs/migraciones/08_integracion.md) detallan cómo integrar las fuentes y cuándo se pueden habilitar las operaciones.
+
 El archivo `.env` se carga desde la carpeta `backend/`, incluso si ejecutas Uvicorn desde la raíz del repositorio.
 
 El perfil debe estar asociado por `auth_user_id` a una identidad de ese proyecto. Se admite un solo perfil activo, de empleado o cliente. Un empleado requiere rol y sucursal válidos y acceso sin bloqueo vigente.

@@ -1,5 +1,26 @@
 import { WEB_SESSION_COOKIE } from "./web-auth";
 
+export async function boundedBody(body: ReadableStream<Uint8Array> | null, limit: number): Promise<Blob | null> {
+  const reader = body?.getReader();
+  if (!reader) return new Blob();
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) return new Blob(chunks);
+      size += chunk.value.byteLength;
+      if (size > limit) {
+        await reader.cancel().catch(() => undefined);
+        return null;
+      }
+      chunks.push(new Uint8Array(chunk.value));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 type AuthAction = "login" | "me" | "logout" | "register" | "accept-invitation" |
   "recover" | "reset-password" | "activity";
 

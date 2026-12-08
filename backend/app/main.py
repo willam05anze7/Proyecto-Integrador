@@ -10,6 +10,10 @@ from app.api.routes.auth import router as auth_router
 from app.api.routes.audit import router as audit_router
 from app.api.routes.branches import router as branches_router
 from app.api.routes.categories import router as categories_router
+from app.api.routes.deliveries import router as deliveries_router
+from app.api.routes.rentals import router as rentals_router
+from app.api.routes.operation_evidence import router as operation_evidence_router
+from app.api.routes.operation_history import router as operation_history_router
 from app.api.routes.recovery import router as recovery_router
 from app.api.routes.users import router as users_router
 from app.api.routes.vehicles import router as vehicles_router
@@ -41,6 +45,12 @@ async def handle_validation_error(request: Request, error: RequestValidationErro
         detail = "Ingresa un correo y una contraseña válidos."
     elif path in account_paths or path == "/api/v1/users" or path.startswith("/api/v1/users/"):
         detail = "Revisa los campos enviados e inténtalo nuevamente."
+    elif path == "/api/v1/deliveries" or path.startswith("/api/v1/deliveries/"):
+        detail = "Revisa los datos enviados para la entrega."
+    elif path in {"/api/v1/rentals", "/api/v1/cleaning-tasks", "/api/v1/operation-evidence"} or path.startswith(
+        ("/api/v1/rentals/", "/api/v1/cleaning-tasks/", "/api/v1/operation-evidence/")
+    ):
+        detail = "Revisa los datos enviados para el alquiler o la limpieza."
     elif path in {"/api/v1/branches", "/api/v1/categories"} or path.startswith(("/api/v1/branches/", "/api/v1/categories/")):
         detail = "Revisa los datos de configuración."
         for issue in error.errors():
@@ -65,6 +75,10 @@ app.include_router(auth_router, prefix="/api/v1")
 app.include_router(audit_router, prefix="/api/v1")
 app.include_router(branches_router, prefix="/api/v1")
 app.include_router(categories_router, prefix="/api/v1")
+app.include_router(deliveries_router, prefix="/api/v1")
+app.include_router(operation_history_router, prefix="/api/v1")
+app.include_router(rentals_router, prefix="/api/v1")
+app.include_router(operation_evidence_router, prefix="/api/v1")
 app.include_router(recovery_router, prefix="/api/v1")
 app.include_router(users_router, prefix="/api/v1")
 app.include_router(vehicles_router, prefix="/api/v1")

@@ -14,7 +14,7 @@ const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
   .replace(/\/+$/, "");
 
 export class AuthApiError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, readonly payload?: unknown) {
     super(message);
     this.name = "AuthApiError";
   }
@@ -86,7 +86,7 @@ export async function requestJson(url: string, init?: RequestInit): Promise<unkn
       typeof payload.detail === "string"
         ? payload.detail
         : "No se pudo completar la solicitud.";
-    throw new AuthApiError(detail, response.status);
+    throw new AuthApiError(detail, response.status, payload);
   }
 
   return payload;

@@ -104,6 +104,12 @@ const groupOf = Object.fromEntries(
 ) as Record<Module, Group>;
 
 export function accessLevel(role: Role, module: Module): Access | "none" {
+  if (process.env.NEXT_PUBLIC_USE_MOCKS === "false") {
+    if (module === "cleaning") return role === "maintenance" ? "gestiona" : role === "owner" ? "consulta" : "none";
+    if (module === "handover" || module === "returns" || module === "late") {
+      return role === "handover" ? "gestiona" : role === "owner" ? "consulta" : "none";
+    }
+  }
   return matrix[role][groupOf[module]] ?? "none";
 }
 
@@ -112,6 +118,7 @@ export function puedeGestionar(role: Role, module: Module) {
 }
 
 export function canAccess(role: Role, module: Module, action = "read") {
+  if (process.env.NEXT_PUBLIC_USE_MOCKS === "false" && module === "handover" && action === "payment") return false;
   const level = accessLevel(role, module);
   if (level === "none") return false;
   if (level === "consulta") return action === "read";

@@ -32,6 +32,7 @@ import { FleetHistory } from "./fleet-history";
 import { FleetCompliance } from "./fleet-compliance";
 import { Transfers } from "./transfers";
 import { HandoverHistory } from "./handover-history";
+import { RemoteCleaning, RemoteHistory, RemoteLate, RemoteOperationForm } from "./remote-operations";
 import { OperationsDraft } from "./operations-draft";
 import { PaymentForm } from "./payment-form";
 
@@ -75,6 +76,11 @@ function ModuleContent({ session, module }: { session: Session; module: Module }
   const manages = puedeGestionar(session.role, module);
   if (!USE_MOCKS && module === "employees") return <EmployeeDirectory role={session.role} />;
   if (!USE_MOCKS && module === "audit") return <AuditEvents />;
+  if (!USE_MOCKS && (module === "handover" || module === "returns")) {
+    return <RemoteHandoverPanel key={module} kind={module} manages={manages} />;
+  }
+  if (!USE_MOCKS && module === "late") return <RemoteLate />;
+  if (!USE_MOCKS && module === "cleaning") return <RemoteCleaning canComplete={manages} />;
   if (!USE_MOCKS && module !== "branches" && module !== "fleet") return <p className="notice" role="status">{t("Pendientes de integración")}</p>;
   if (pendingDefinition.has(module)) return <PendingDefinition module={module} />;
   if (module === "decisions" || module === "reports") return <Decisions mode={module === "reports" && manages ? "report" : "overview"} />;
@@ -107,6 +113,14 @@ function ModuleContent({ session, module }: { session: Session; module: Module }
     ] : []),
   ]} />;
   return <ModuleRecords session={session} module={module} />;
+}
+
+function RemoteHandoverPanel({ kind, manages }: { kind: "handover" | "returns"; manages: boolean }) {
+  const [version, setVersion] = useState(0);
+  return <div className="stack">
+    {manages && <RemoteOperationForm kind={kind} afterSave={() => setVersion((current) => current + 1)} />}
+    <RemoteHistory key={version} returning={kind === "returns"} />
+  </div>;
 }
 
 const labels: Record<string, string> = {

@@ -55,9 +55,10 @@ class LimitImageRequest:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         path = scope.get("path", "").rstrip("/")
-        if scope["type"] != "http" or scope.get("method") != "POST" or not (
+        bounded = path == "/api/v1/operation-evidence" or (
             path.startswith("/api/v1/vehicles/") and path.endswith("/image")
-        ):
+        )
+        if scope["type"] != "http" or scope.get("method") != "POST" or not bounded:
             await self.app(scope, receive, send)
             return
 

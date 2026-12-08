@@ -1,0 +1,76 @@
+from typing import TypeVar
+from uuid import UUID
+
+from postgrest.exceptions import APIError
+from pydantic import TypeAdapter
+from supabase import Client
+
+from app.models.delivery import CustomerEligibility, PaymentVerification, RentalTerms, ReservationForHandover, VehicleFitness
+from app.models.rental_return import CleaningRelease, ReturnAuthorization, ReturnChargePolicy, ReturnEvidence, UpcomingReservation
+from app.schemas.rental_return import CleaningTask, RentalDetail, RentalView, ReturnFacts
+
+T = TypeVar("T")
+
+
+class HandoverAdapters:
+    """Reads scoped, authoritative data via the agreed RPC boundary."""
+
+    def __init__(self, client: Client, actor: int, branch: int) -> None:
+        self.client = client
+        self.actor = actor
+        self.branch = branch
+
+    def _read(
+        self, action: str, adapter: TypeAdapter[T], *, reservation: int | None = None,
+        rental: int | None = None, context: dict | None = None,
+    ) -> T | None:
+        try:
+            data = self.client.rpc("autoruta_handover_context", {
+                "p_actor": self.actor, "p_branch": self.branch, "p_action": action,
+                "p_reservation": reservation, "p_rental": rental, "p_context": context or {},
+            }).execute().data
+        except APIError as error:
+            if error.code in {"AD503", "PGRST202"}:
+                return None
+            raise
+        return adapter.validate_python(data) if data is not None else None
+
+    def eligibility(self, reservation: ReservationForHandover) -> CustomerEligibility | None:
+        return self._read("customer_eligibility", TypeAdapter(CustomerEligibility), reservation=reservation.id)
+
+    def confirmed_terms(self, reservation: ReservationForHandover) -> RentalTerms | None:
+        return self._read("rental_terms", TypeAdapter(RentalTerms), reservation=reservation.id)
+
+    def verification(self, reservation: ReservationForHandover) -> PaymentVerification | None:
+        return self._read("payment_verification", TypeAdapter(PaymentVerification), reservation=reservation.id)
+
+    def fitness(self, reservation: ReservationForHandover) -> VehicleFitness | None:
+        return self._read("vehicle_fitness", TypeAdapter(VehicleFitness), reservation=reservation.id)
+
+    def for_rental(self, rental: RentalDetail) -> ReturnChargePolicy | None:
+        return self._read("return_policy", TypeAdapter(ReturnChargePolicy), rental=rental.rental_id)
+
+    def next_pickup(self, rental: RentalView) -> UpcomingReservation:
+        return self._read("next_pickup", TypeAdapter(UpcomingReservation), rental=rental.rental_id) or UpcomingReservation(False)
+
+    def authorize(self, rental: RentalDetail, facts: ReturnFacts) -> ReturnAuthorization | None:
+        return self._read("return_authorization", TypeAdapter(ReturnAuthorization), rental=rental.rental_id,
+                          context={"facts": facts.model_dump(mode="json")})
+
+    def release_conditions(self, task: CleaningTask) -> CleaningRelease | None:
+        return self._read("cleaning_fitness", TypeAdapter(CleaningRelease), context={"task_id": str(task.id)})
+
+
+class OperationEvidenceReader:
+    def __init__(self, client: Client, actor: int, branch: int, phase: str) -> None:
+        self.client = client
+        self.actor = actor
+        self.branch = branch
+        self.phase = phase
+
+    def for_preparation(self, preparation_id: UUID, ids: tuple[UUID, ...]) -> list[ReturnEvidence]:
+        data = self.client.rpc("autoruta_read_operation_evidence", {
+            "p_actor": self.actor, "p_branch": self.branch, "p_phase": self.phase,
+            "p_preparation": str(preparation_id), "p_ids": [str(item) for item in ids],
+        }).execute().data
+        return TypeAdapter(list[ReturnEvidence]).validate_python(data)
