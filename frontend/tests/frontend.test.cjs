@@ -155,15 +155,17 @@ test("Mantenimiento manages workshop and incidents and only consults fleet", () 
   assert.equal(canAccess("maintenance", "incidents", "report"), true);
 });
 
-test("Cajero manages payments and cash and consults four modules", () => {
+test("Cajero manages payments and cash and consults five modules", () => {
   for (const module of ["billing", "invoices", "receivables", "register"]) {
     assert.equal(puedeGestionar("billing", module), true, module);
   }
-  for (const module of ["reservations", "handover", "clients", "incidents"]) {
+  for (const module of ["reservations", "handover", "clients", "incidents", "pricing"]) {
     assert.equal(accessLevel("billing", module), "consulta", module);
   }
   assert.equal(canAccess("billing", "billing", "discount"), true);
   assert.equal(canAccess("billing", "billing", "fine"), true);
+  assert.equal(canAccess("billing", "pricing", "discount"), true);
+  assert.equal(canAccess("billing", "pricing", "edit"), false);
   assert.equal(accessLevel("billing", "fleet"), "none");
   assert.deepEqual(Object.keys(permissions.customer), []);
   assert.equal(identifyRole("unknown"), undefined);

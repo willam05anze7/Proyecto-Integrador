@@ -34,6 +34,7 @@ import { Transfers } from "./transfers";
 import { HandoverHistory } from "./handover-history";
 import { OperationsDraft } from "./operations-draft";
 import { PaymentForm } from "./payment-form";
+import { PricingWorkspace } from "./pricing";
 
 const moduleNames = Object.keys(modules) as Module[];
 
@@ -75,7 +76,7 @@ function ModuleContent({ session, module }: { session: Session; module: Module }
   const manages = puedeGestionar(session.role, module);
   if (!USE_MOCKS && module === "employees") return <EmployeeDirectory role={session.role} />;
   if (!USE_MOCKS && module === "audit") return <AuditEvents />;
-  if (!USE_MOCKS && module !== "branches" && module !== "fleet") return <p className="notice" role="status">{t("Pendientes de integración")}</p>;
+  if (!USE_MOCKS && module !== "branches" && module !== "fleet" && module !== "pricing") return <p className="notice" role="status">{t("Pendientes de integración")}</p>;
   if (pendingDefinition.has(module)) return <PendingDefinition module={module} />;
   if (module === "decisions" || module === "reports") return <Decisions mode={module === "reports" && manages ? "report" : "overview"} />;
   if (module === "branches") return <Tabs label={t("Sucursales y categorías")} tabs={[
@@ -84,6 +85,7 @@ function ModuleContent({ session, module }: { session: Session; module: Module }
     { key: "hours", label: t("Horarios"), content: <ConfigurationPanel group="hours" readOnly={!manages} /> },
     { key: "categories", label: t("Categorías"), content: <ConfigurationPanel group="categories" readOnly={!manages} /> },
   ]} />;
+  if (module === "pricing" && !USE_MOCKS) return <PricingWorkspace role={session.role} canManage={manages} />;
   if (module === "pricing") return <Tabs label={t("Tarifas y extras")} tabs={[
     { key: "seasons", label: t("Temporadas"), content: <ConfigurationPanel group="seasons" readOnly={!manages} /> },
     { key: "extras", label: t("Extras"), content: <>

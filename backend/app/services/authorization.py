@@ -18,10 +18,12 @@ PERMISSIONS = {
     ("fleet", "history"): ("empleado", "owner"),
     ("fleet", "documents"): ("empleado", "owner"),
     ("fleet", "transfer"): ("empleado", "owner"),
-    # Módulo 04 — Clientes
-    # read: Admin, Vendedor, Entrega/recepción, Cajero
-    # manage: Admin y Vendedor (crear, editar datos y licencia)
-    # status: solo Admin (bloquear / cambiar estado)
+    # Módulo de precios (William)
+    ("pricing", "read"): (("empleado", "owner"), ("empleado", "counter"), ("empleado", "billing")),
+    ("pricing", "edit"): ("empleado", "owner"),
+    ("pricing", "discount"): (("empleado", "owner"), ("empleado", "counter"), ("empleado", "billing")),
+    ("pricing", "request_discount"): (("empleado", "counter"), ("empleado", "billing")),
+    ("pricing", "approve_discount"): ("empleado", "owner"),
 }
 
 
@@ -56,11 +58,13 @@ def allows(profile: UserProfile, module: str, action: str) -> bool:
     if (module, action) == ("customers", "status"):
         return profile.tipo_perfil == "empleado" and active and role == "owner"
 
-    return (
-        role is not None
-        and active
-        and PERMISSIONS.get((module, action)) == (profile.tipo_perfil, role)
-    )
+    # Lógica general — soporta un solo par o una tupla de pares (múltiples roles)
+    permission = PERMISSIONS.get((module, action))
+    if isinstance(permission, tuple) and permission and isinstance(permission[0], tuple):
+        granted = (profile.tipo_perfil, role) in permission
+    else:
+        granted = permission == (profile.tipo_perfil, role)
+    return role is not None and active and granted
 
 
 def owns_resource(profile: UserProfile, kind: str, owner_id: int) -> bool:
