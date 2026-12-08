@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback } from "react";
-import { fuelLabels } from "../../app/models/demo";
+import { fuelLabels, transmissionLabels } from "../../app/models/demo";
 import { getVehicleByPlate } from "../../app/services/catalog.service";
 import { formatMoney } from "../../lib/format";
 import { usePreferences } from "../layout/preferences";
@@ -17,7 +17,7 @@ export function VehicleDetails({ plate }: { plate: string }) {
   if (!resource.value || resource.failed) return <main className="container page"><ResourceState {...resource} /></main>;
   const { vehicle } = resource.value;
   if (!vehicle) return <main className="container page"><h1>{t("Vehículo no encontrado")}</h1><Link href="/catalogo">{t("Ver catálogo")}</Link></main>;
-  const title = `${vehicle.model.marca} ${vehicle.model.nombre}`;
+  const title = `${vehicle.model.marca} ${vehicle.model.nombre_modelo}`;
   const reserve = `/reservar?placa=${encodeURIComponent(vehicle.placa)}`;
   return <main className="container page">
     <Link href="/catalogo">← {t("Catálogo")}</Link>
@@ -27,18 +27,20 @@ export function VehicleDetails({ plate }: { plate: string }) {
           : <span className="vehicle-photo-placeholder">{t("Sin foto")}</span>}
       </section>
       <section className="panel-card">
-        <span className="status">{t(vehicle.estado ?? "No disponible")}</span>
+        <span className="status">{t(vehicle.estado)}</span>
         <h1>{title}</h1>
         <p>{vehicle.anio} · {t(vehicle.category.nombre)} · {vehicle.branch.nombre}</p>
         <dl className="breakdown">
-          {vehicle.combustible && <><dt>{t("Tipo de combustible")}</dt><dd>{t(fuelLabels[vehicle.combustible])}</dd></>}
-          {vehicle.rate && <><dt>{t("Por día")}</dt><dd>{formatMoney(vehicle.rate.precio_dia)}</dd>
-            {vehicle.rate.precio_semana && <><dt>{t("Por semana")}</dt><dd>{formatMoney(vehicle.rate.precio_semana)}</dd></>}
-            {vehicle.rate.precio_mes && <><dt>{t("Por mes")}</dt><dd>{formatMoney(vehicle.rate.precio_mes)}</dd></>}</>}
-          <dt>{t("Garantía")}</dt><dd>{formatMoney(vehicle.monto_garantia ?? 0)}</dd>
+          <dt>{t("Tipo de combustible")}</dt><dd>{t(fuelLabels[vehicle.tipo_combustible])}</dd>
+          <dt>{t("Transmisión")}</dt><dd>{t(transmissionLabels[vehicle.transmision])}</dd>
+          {vehicle.tarifa_dia > 0 && <><dt>{t("Por día")}</dt><dd>{formatMoney(vehicle.tarifa_dia)}</dd>
+            {vehicle.tarifa_semana > 0 && <><dt>{t("Por semana")}</dt><dd>{formatMoney(vehicle.tarifa_semana)}</dd></>}
+            {vehicle.tarifa_mes > 0 && <><dt>{t("Por mes")}</dt><dd>{formatMoney(vehicle.tarifa_mes)}</dd></>}</>}
+          <dt>{t("Garantía")}</dt><dd>{formatMoney(vehicle.monto_garantia)}</dd>
         </dl>
         <h2>{t("Accesorios")}</h2><p>{vehicle.accessories.length ? vehicle.accessories.map(t).join(", ") : t("Sin accesorios registrados")}</p>
-        {vehicle.estado === "disponible" && vehicle.rate ? <Link className="button" href={reserve}>{t("Reservar")}</Link> : <p className="notice">{t("No disponible")}</p>}
+        <h2>{t("Seguros")}</h2><p>{vehicle.seguro.length ? vehicle.seguro.map((item) => `${item.tipo_seguro} · ${item.aseguradora}`).join(", ") : t("Sin seguro registrado")}</p>
+        {vehicle.estado === "disponible" && vehicle.tarifa_dia > 0 ? <Link className="button" href={reserve}>{t("Reservar")}</Link> : <p className="notice">{t("No disponible")}</p>}
       </section>
     </div>
   </main>;

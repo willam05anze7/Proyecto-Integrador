@@ -27,7 +27,7 @@ export function PaymentForm({ session, module, refresh }: { session: Session; mo
     const concept = String(data.get("concept"));
     setBusy(true);
     try {
-      await recordPayment({ id_reserva: Number(data.get("reservation")), id_usuario: session.userId,
+      await recordPayment({ id_reserva: Number(data.get("reservation")),
         monto: Number(data.get("amount")), tipo_pago: concept.toLowerCase(), concepto: concept, metodo_pago: String(data.get("method")) });
       form.reset();
       setFailed(false);

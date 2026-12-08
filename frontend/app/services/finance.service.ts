@@ -1,15 +1,13 @@
-﻿import { companies } from "../mocks/operations";
-import { readStored, saveStored } from "./browser-storage";
-import { getClients, getPayments, getReservations } from "./rental.service";
-import { TIME_ZONE } from "../../lib/format";
+﻿import { readStored, saveStored } from "./browser-storage";
+import { getClients, getPayments, getReservations, setPaymentInvoice } from "./rental.service";
+import type { Invoice } from "../models/demo";
 
-type Invoice = { id_factura: number; numero_factura: string; fecha_emision: string; nit?: string; total: number; id_pago: number };
-const invoiceKey = "auto-card.invoices";
+const invoiceKey = "auto-card.v2.invoices";
 
 export async function getInvoices() {
   const payments = await getPayments();
   const invoices = readStored<Invoice[]>(invoiceKey, []);
-  return { invoices, eligible: payments.filter((item) => item.tipo_pago !== "garantía" && !invoices.some(({ id_pago }) => id_pago === item.id_pago)) };
+  return { invoices, eligible: payments.filter((item) => item.id_factura === null) };
 }
 
 export async function issueInvoice(input: { paymentId: number; name: string; nit: string }) {
@@ -18,9 +16,10 @@ export async function issueInvoice(input: { paymentId: number; name: string; nit
   if (!payment || input.name.trim().length < 2 || !/^\d+$/.test(input.nit.trim())) throw new Error("invalidInvoice");
   const id = Math.max(0, ...invoices.map(({ id_factura }) => id_factura)) + 1;
   saveStored(invoiceKey, [...invoices, {
-    id_factura: id, numero_factura: String(id), fecha_emision: new Date().toLocaleDateString("sv-SE", { timeZone: TIME_ZONE }),
-    nit: input.nit.trim(), total: payment.monto, id_pago: payment.id_pago,
+    id_factura: id, numero_factura: String(id), nit: input.nit.trim(),
+    fecha_emision: new Date().toISOString(), total: payment.monto,
   }]);
+  await setPaymentInvoice(payment.id_pago, id);
 }
 
 export async function getReceivables() {
@@ -31,8 +30,13 @@ export async function getReceivables() {
     const balance = reservation.costo_total - amountPaid;
     if (balance <= 0) return [];
     const client = clients.find(({ id_cliente }) => id_cliente === reservation.id_cliente);
-    const company = companies.find(({ id_empresa }) => id_empresa === client?.id_empresa);
-    return [{ reference: reservation.id_reserva, name: company?.razon_social ?? [client?.nombres, client?.apellido_paterno].filter(Boolean).join(" "),
-      limit: company?.limite_credito, term: company?.plazo_credito, balance }];
+    const credit = client?.tipo_cliente === "empresa";
+    return [{
+      reference: reservation.id_reserva,
+      name: [client?.nombre, client?.apellido].filter(Boolean).join(" "),
+      limit: credit ? client?.limite_credito ?? undefined : undefined,
+      term: credit ? client?.plazo_credito ?? undefined : undefined,
+      balance,
+    }];
   });
 }

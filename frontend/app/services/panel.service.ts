@@ -2,10 +2,11 @@ import { getConfiguration } from "./configuration.service";
 import { canAccess, demoRoleIds, roles, type Module, type Role } from "../../lib/permissions";
 import type { VehicleRecord } from "../models/demo";
 import { models } from "../mocks/catalog";
-import { companies, rentals, workshops } from "../mocks/operations";
+import { rentals, workshops } from "../mocks/operations";
 import { readStored, saveStored } from "./browser-storage";
 import { getDemoFleet, updateDemoVehicle, USE_MOCKS } from "./catalog.service";
 import { getClients, getIncidents, getPayments, getReservationDates, getReservations } from "./rental.service";
+import { getReceivables } from "./finance.service";
 
 const employeesKey = "auto-card.employees";
 const staffRoles = (Object.keys(roles) as Role[]).filter((role) => role !== "customer");
@@ -13,13 +14,16 @@ const demoEmployees: { id_usuario: number; nombre: string; usuario: string; id_r
   id_usuario: demoRoleIds[role], nombre: roles[role], usuario: `demo-${demoRoleIds[role]}`, id_rol: demoRoleIds[role], id_sucursal: 1,
 }));
 
-export async function storeVehicle(input: VehicleRecord, operation: "create" | "edit") {
+export async function storeVehicle(input: Omit<VehicleRecord, "id_vehiculo"> & { id_vehiculo?: number }, operation: "create" | "edit") {
   if (!USE_MOCKS) throw new Error("servicePending");
   const fleet = getDemoFleet();
   const exists = fleet.some(({ placa }) => placa === input.placa);
   if (operation === "create" && exists) throw new Error("duplicatePlate");
   if (operation === "edit" && !exists) throw new Error("unavailable");
-  updateDemoVehicle(input);
+  const id_vehiculo = operation === "edit" && input.id_vehiculo
+    ? input.id_vehiculo
+    : Math.max(0, ...fleet.map(({ id_vehiculo }) => id_vehiculo)) + 1;
+  updateDemoVehicle({ ...input, id_vehiculo });
 }
 
 export function getFleetOptions() {
@@ -47,7 +51,7 @@ export async function getPanelData(role: Role, module: Module) {
     availability: async () => getDemoFleet().filter((item) => item.estado === "disponible"),
     handover: async () => (await getReservations()).filter((item) => item.estado === "confirmada"),
     returns: async () => rentals, cleaning: getCleaningQueue,
-    workshop: async () => workshops, receivables: async () => companies,
+    workshop: async () => workshops, receivables: getReceivables,
   };
   return (await readings[module]?.()) ?? [];
 }

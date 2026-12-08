@@ -18,7 +18,6 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
   const redirect = safeRedirect(params.get("redirect") ?? undefined);
   const suffix = redirect ? `?${new URLSearchParams({ redirect })}` : "";
   const [passwordVisible, setPasswordVisible] = useState(false);
-  const [recovery, showRecovery] = useState(false);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -58,8 +57,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
         <button type="button" className="text-button" aria-pressed={passwordVisible} onClick={() => setPasswordVisible(!passwordVisible)}>{t(passwordVisible ? "Ocultar contraseña" : "Mostrar contraseña")}</button>
         {registration ? <label>{t("Confirmar contraseña")}<input name="confirmation" type={passwordVisible ? "text" : "password"} required autoComplete="new-password" minLength={8} maxLength={128} /></label>
           : <div className="section-heading"><label className="check"><input type="checkbox" name="remember" />{t("Recordar sesión")}</label>
-            <button type="button" className="text-button" onClick={() => showRecovery(!recovery)} aria-expanded={recovery}>{t("Olvidé mi contraseña")}</button></div>}
-        {recovery && <p className="notice" role="status">{t("La recuperación de contraseña requiere el servicio de envío.")}</p>}
+            <Link className="text-button" href={`/recuperar${suffix}`}>{t("Olvidé mi contraseña")}</Link></div>}
         {message && <p className="error" role="alert">{message}</p>}
         <button className={`button${registration ? "" : " login-submit"}`} disabled={busy}>{t(registration ? "Crear cuenta" : "Iniciar sesión")}</button>
       </form>

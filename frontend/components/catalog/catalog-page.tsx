@@ -23,7 +23,7 @@ export function CatalogPage() {
     const selection = readSearch(new URLSearchParams(key));
     const matches = filterCatalog(await getVehicles(), selection);
     if (!selection.pickup || !selection.dropoff || validateDates(selection.pickup, selection.dropoff)) return matches;
-    const available = await Promise.all(matches.map((vehicle) => vehicle.estado === "disponible" && isVehicleAvailable(vehicle.placa, selection)));
+    const available = await Promise.all(matches.map((vehicle) => vehicle.estado === "disponible" && isVehicleAvailable(vehicle.id_vehiculo, selection)));
     return matches.filter((_, index) => available[index]);
   }, [key]);
   const resource = useResource(load);

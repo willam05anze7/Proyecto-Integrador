@@ -10,7 +10,11 @@ import { ClientForm } from "../reservation/profile";
 import { ResourceState } from "../ui/resource-state";
 import { useResource } from "../ui/use-resource";
 
-const emptyClient: Client = { id_cliente: 0, nombres: "", apellido_paterno: "", tipo_cliente: "persona" };
+const emptyClient: Client = {
+  id_cliente: 0, tipo_documento: "CI", numero_documento: "", nombre: "", apellido: "", telefono: "",
+  email: "", password: "", fecha_nacimiento: "", tipo_cliente: "persona", numero_licencia: "",
+  vencimiento_licencia: "", estado: "activo", limite_credito: null, plazo_credito: null, auth_user_id: null,
+};
 
 export function ClientDirectory({ session }: { session: Session }) {
   const { t } = usePreferences();
@@ -18,14 +22,14 @@ export function ClientDirectory({ session }: { session: Session }) {
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<Client>();
   if (!resource.value || resource.failed) return <ResourceState {...resource} />;
-  const clients = resource.value.filter((item) => `${item.nombres} ${item.apellido_paterno} ${item.numero_documento ?? ""}`.toLowerCase().includes(search.toLowerCase().trim()));
+  const clients = resource.value.filter((item) => `${item.nombre} ${item.apellido} ${item.numero_documento}`.toLowerCase().includes(search.toLowerCase().trim()));
 
   return <div className="stack">
     <div className="panel-card stack">
       <label>{t("Buscar cliente")}<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
       {puedeGestionar(session.role, "clients") && <button className="button secondary" onClick={() => setEditing(emptyClient)}>{t("Registrar cliente")}</button>}
       {clients.length ? <ul className="records">{clients.map((item) => <li key={item.id_cliente}>
-        <span>{item.nombres} {item.apellido_paterno} · {item.numero_documento}</span>
+        <span>{item.nombre} {item.apellido} · {item.numero_documento}</span>
         {puedeGestionar(session.role, "clients") && <button className="button secondary" onClick={() => setEditing(item)}>{t("Modificar")}</button>}
       </li>)}</ul> : <p>{t("No hay registros.")}</p>}
     </div>

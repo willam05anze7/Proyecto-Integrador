@@ -34,7 +34,7 @@ export async function getDecisionReports() {
   const ranking = vehicles.map((vehicle) => {
     const ids = bookedIds(vehicle.placa);
     const rentals = ids.filter((id) => rentalReservations.has(id)).length;
-    return { label: `${vehicle.model.marca} ${vehicle.model.nombre} · ${vehicle.placa}`, value: rentals,
+    return { label: `${vehicle.model.marca} ${vehicle.model.nombre_modelo} · ${vehicle.placa}`, value: rentals,
       detail: `${formatMoney(vehicleRevenue(ids))} / ${formatMoney(expenses(vehicle.placa))}` };
   }).sort((first, second) => second.value - first.value);
   const months = Array.from(new Set([current, previous, ...payments.map(({ fecha_pago }) => monthKey(new Date(fecha_pago)))]))
@@ -48,7 +48,7 @@ export async function getDecisionReports() {
   });
   const frequent = clients.map((item) => {
     const own = reservations.filter(({ id_cliente }) => id_cliente === item.id_cliente).map(({ id_reserva }) => id_reserva);
-    return { label: `${item.nombres} ${item.apellido_paterno}`, value: own.filter((id) => rentalReservations.has(id)).length, detail: formatMoney(vehicleRevenue(own)) };
+    return { label: `${item.nombre} ${item.apellido}`, value: own.filter((id) => rentalReservations.has(id)).length, detail: formatMoney(vehicleRevenue(own)) };
   }).sort((first, second) => second.value - first.value);
   const aging = receivables.reduce((total, item) => total + item.balance, 0);
 
@@ -59,7 +59,7 @@ export async function getDecisionReports() {
     { name: "Ocupación por sucursal y categoría", rows: occupation },
     { name: "Clientes frecuentes y empresas", rows: frequent },
     { name: "Gasto de mantenimiento · estimado / cobrado", rows: workshop.maintenance.map((item) => ({
-      label: `${item.placa} · ${item.fecha_programada ?? ""}`,
+      label: `${item.placa} · ${item.fecha_programada}`,
       value: formatMoney(item.costo_estimado ?? 0), detail: formatMoney(item.costo_total ?? 0),
     })) },
     { name: "Alertas", rows: [{ label: "Devoluciones atrasadas", value: late.length }, { label: "Cuentas por cobrar", value: formatMoney(aging) }] },

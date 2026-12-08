@@ -18,10 +18,10 @@ const { filterCatalog, readSearch } = require("../lib/catalog-filters.ts");
 
 test("catalog combines fuel, daily price and branch with inclusive limits", () => {
   const fleet = [
-    { placa: "A", model: { marca: "Nissan", nombre: "Leaf" }, combustible: "electrico", id_sucursal: 1, rate: { precio_dia: 440 } },
-    { placa: "B", model: { marca: "Suzuki", nombre: "Swift" }, combustible: "gasolina", id_sucursal: 1, rate: { precio_dia: 240 } },
-    { placa: "C", model: { marca: "Nissan", nombre: "Leaf" }, combustible: "electrico", id_sucursal: 1 },
-    { placa: "D", model: { marca: "Nissan", nombre: "Leaf" }, combustible: "electrico", id_sucursal: 2, rate: { precio_dia: 440 } },
+    { placa: "A", model: { marca: "Nissan", nombre_modelo: "Leaf" }, tipo_combustible: "electrico", id_sucursal: 1, tarifa_dia: 440 },
+    { placa: "B", model: { marca: "Suzuki", nombre_modelo: "Swift" }, tipo_combustible: "gasolina", id_sucursal: 1, tarifa_dia: 240 },
+    { placa: "C", model: { marca: "Nissan", nombre_modelo: "Leaf" }, tipo_combustible: "electrico", id_sucursal: 1 },
+    { placa: "D", model: { marca: "Nissan", nombre_modelo: "Leaf" }, tipo_combustible: "electrico", id_sucursal: 2, tarifa_dia: 440 },
   ];
   const matches = (query) => filterCatalog(fleet, readSearch(new URLSearchParams(query))).map(({ placa }) => placa);
   assert.deepEqual(matches("fuel=electrico&branch=1&minPrice=440&maxPrice=440"), ["A"]);
@@ -151,14 +151,14 @@ test("advance confirms once and prevents a second overlapping confirmation", asy
   } };
   context.after(() => { global.window = previousWindow; });
   const dates = { pickup: "2099-02-01T08:00", dropoff: "2099-02-03T08:00" };
-  const booking = { canal: "web", estado: "pendiente de adelanto", terminos_aceptados: true,
-    costo_total: 400, precio_aplicado: 400, id_cliente: 1, id_categoria: 1, placa: "4821ABC" };
+  const booking = { canal: "web", estado: "pendiente de adelanto", id_temporada: null, descuento: 0,
+    costo_total: 400, precio_aplicado: 400, id_cliente: 1, id_vehiculo: 1 };
   const first = await createReservation(booking, dates, []);
   const second = await createReservation(booking, dates, []);
-  const payment = { metodo_pago: "QR", tipo_pago: "adelanto", id_usuario: 2 };
+  const payment = { metodo_pago: "QR", tipo_pago: "adelanto", concepto: "Adelanto" };
   await assert.rejects(recordPayment({ ...payment, id_reserva: first, monto: 30 }), /advanceTooLow/);
   await recordPayment({ ...payment, id_reserva: first, monto: 100 });
-  assert.equal(await isVehicleAvailable(booking.placa, dates), false);
+  assert.equal(await isVehicleAvailable(booking.id_vehiculo, dates), false);
   await assert.rejects(recordPayment({ ...payment, id_reserva: second, monto: 100 }), /unavailable/);
   const remaining = await getReservations();
   assert.equal(remaining.find(({ id_reserva }) => id_reserva === first).estado, "confirmada");
@@ -184,4 +184,82 @@ test("Excel download contains a valid ZIP structure and treats text as text", as
   assert.equal(buffer.readUInt16LE(buffer.length - 12), 5);
   assert.match(buffer.toString(), /t="inlineStr".*=4&lt;5/);
   assert.match(buffer.toString(), /<v>12<\/v>/);
+});
+
+function mockLocalStorage(context) {
+  const values = new Map();
+  const previousWindow = global.window;
+  global.window = { localStorage: {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+    removeItem: (key) => values.delete(key),
+  } };
+  context.after(() => { global.window = previousWindow; });
+  return values;
+}
+
+test("season percentage is applied over the base rate", () => {
+  const quote = quoteRental({ pickup: "2026-12-01T08:00", dropoff: "2026-12-08T08:00",
+    day: 100, week: 500, extras: 0, guarantee: 0, seasonPercent: 20 });
+  assert.equal(quote.base, 500);
+  assert.equal(quote.season, 100);
+  assert.equal(quote.total, 600);
+});
+
+test("seasons cover the pickup date and configuration rejects invalid rows", (context) => {
+  mockLocalStorage(context);
+  const { findSeasonForDate, createConfiguration } = require("../app/services/configuration.service.ts");
+  assert.equal(findSeasonForDate("2027-01-01T09:00")?.id_temporada, 1);
+  assert.equal(findSeasonForDate("2027-04-10")?.id_temporada, 2);
+  assert.equal(findSeasonForDate("2027-06-01"), undefined);
+  assert.equal(findSeasonForDate("01/06/2027"), undefined);
+  assert.throws(() => createConfiguration("seasons", {
+    nombre: "Inválida", fecha_inicio: "2027-05-10", fecha_fin: "2027-05-01", porcentaje_incremento: 10,
+  }), /invalidSeason/);
+  assert.throws(() => createConfiguration("seasons", {
+    nombre: "Negativa", fecha_inicio: "2027-05-01", fecha_fin: "2027-05-10", porcentaje_incremento: -5,
+  }), /invalidSeason/);
+  assert.throws(() => createConfiguration("phones", { id_sucursal: 1, telefono: "  " }), /invalidConfiguration/);
+});
+
+test("vehicle extras persist insurance and accessories per vehicle", (context) => {
+  mockLocalStorage(context);
+  const { getVehicleExtras, addInsurance, removeInsurance, addAccessory, removeAccessory } = require("../app/services/vehicle-extras.service.ts");
+  assert.equal(getVehicleExtras(1).insurance.length, 1);
+  assert.throws(() => addInsurance({ id_vehiculo: 1, tipo_seguro: " ", aseguradora: "Demo", deducible: null, fecha_vencimiento: "2027-01-01" }), /invalidInsurance/);
+  assert.throws(() => addInsurance({ id_vehiculo: 1, tipo_seguro: "Todo riesgo", aseguradora: "Demo", deducible: null, fecha_vencimiento: "" }), /invalidInsurance/);
+  addInsurance({ id_vehiculo: 1, tipo_seguro: "Terceros", aseguradora: "Nueva", deducible: 150, fecha_vencimiento: "2027-08-31" });
+  const added = getVehicleExtras(1).insurance.find(({ aseguradora }) => aseguradora === "Nueva");
+  assert.ok(added);
+  assert.equal(getVehicleExtras(2).insurance.some(({ aseguradora }) => aseguradora === "Nueva"), false);
+  removeInsurance(added.id_seguro);
+  assert.equal(getVehicleExtras(1).insurance.some(({ aseguradora }) => aseguradora === "Nueva"), false);
+  assert.throws(() => addAccessory({ id_vehiculo: 1, nombre_accesorio: " " }), /invalidAccessory/);
+  addAccessory({ id_vehiculo: 1, nombre_accesorio: "Portaequipaje" });
+  const accessory = getVehicleExtras(1).accessories.find(({ nombre_accesorio }) => nombre_accesorio === "Portaequipaje");
+  assert.ok(accessory);
+  removeAccessory(accessory.id_accesorio);
+  assert.equal(getVehicleExtras(1).accessories.some(({ nombre_accesorio }) => nombre_accesorio === "Portaequipaje"), false);
+});
+
+test("transfers require different branches and move the vehicle on arrival", (context) => {
+  mockLocalStorage(context);
+  const { createTransfer, completeTransfer, getTransfers } = require("../app/services/transfer.service.ts");
+  const { getDemoFleet } = require("../app/services/catalog.service.ts");
+  const base = { id_vehiculo: 3, id_usuario: 4, fecha_salida: "2027-02-01T08:00" };
+  assert.throws(() => createTransfer({ ...base, id_sucursal_origen: 2, id_sucursal_destino: 2 }), /invalidTransfer/);
+  assert.throws(() => createTransfer({ ...base, id_vehiculo: 99, id_sucursal_origen: 2, id_sucursal_destino: 1 }), /invalidTransfer/);
+  assert.throws(() => createTransfer({ ...base, fecha_salida: "", id_sucursal_origen: 2, id_sucursal_destino: 1 }), /invalidTransfer/);
+  const id = createTransfer({ ...base, id_sucursal_origen: 2, id_sucursal_destino: 1 });
+  assert.equal(getTransfers().find(({ id_traslado }) => id_traslado === id).estado, "en_traslado");
+  assert.equal(getDemoFleet().find(({ id_vehiculo }) => id_vehiculo === 3).estado, "en traslado");
+  assert.throws(() => createTransfer({ ...base, id_sucursal_origen: 2, id_sucursal_destino: 1 }), /invalidTransfer/);
+  completeTransfer(id, "2027-02-01T12:00:00");
+  const transfer = getTransfers().find(({ id_traslado }) => id_traslado === id);
+  assert.equal(transfer.estado, "completado");
+  assert.equal(transfer.fecha_llegada, "2027-02-01T12:00:00");
+  const vehicle = getDemoFleet().find(({ id_vehiculo }) => id_vehiculo === 3);
+  assert.equal(vehicle.id_sucursal, 1);
+  assert.equal(vehicle.estado, "disponible");
+  assert.throws(() => completeTransfer(id), /invalidTransfer/);
 });

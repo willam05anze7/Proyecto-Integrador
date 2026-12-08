@@ -25,10 +25,10 @@ export function Workshop({ role }: { role: Role }) {
     const number = (key: string) => text(key) ? Number(text(key)) : undefined;
     setBusy(true);
     try {
-      await recordMaintenance({ placa: text("plate"), id_taller: Number(text("workshop")),
-        fecha_programada: text("date") || undefined, tipo_mantenimiento: text("type"),
-        kilometraje_ingreso: number("mileage"), costo_estimado: number("estimate"), costo_total: number("actual"),
-        observaciones: text("notes") || undefined });
+      await recordMaintenance({ id_vehiculo: Number(text("vehicle")), id_taller: Number(text("workshop")),
+        fecha_programada: text("date"), tipo_mantenimiento: text("type"),
+        kilometraje_ingreso: number("mileage") ?? 0, costo_estimado: number("estimate") ?? null,
+        costo_total: number("actual") ?? null });
       form.reset();
       setFailed(false);
       setMessage(t("Registrado."));
@@ -41,7 +41,7 @@ export function Workshop({ role }: { role: Role }) {
     {puedeGestionar(role, "workshop") && <form className="panel-card stack" onSubmit={(event) => void submit(event)}>
       <h2>{t("Programar mantenimiento")}</h2>
       <div className="field-grid">
-        <label>{t("Vehículo")}<select name="plate">{vehicles.map(({ placa }) => <option key={placa}>{placa}</option>)}</select></label>
+        <label>{t("Vehículo")}<select name="vehicle">{vehicles.map(({ id_vehiculo, placa }) => <option key={id_vehiculo} value={id_vehiculo}>{placa}</option>)}</select></label>
         <label>{t("Taller")}<select name="workshop">{workshops.map(({ id_taller, nombre }) => <option key={id_taller} value={id_taller}>{nombre}</option>)}</select></label>
         <label>{t("Fecha programada")}<input name="date" type="date" required /></label>
         <label>{t("Tipo de mantenimiento")}<input name="type" required /></label>
@@ -49,7 +49,6 @@ export function Workshop({ role }: { role: Role }) {
         <label>{t("Costo estimado")}<input name="estimate" type="number" min="0" step=".01" /></label>
         <label>{t("Costo cobrado")}<input name="actual" type="number" min="0" step=".01" /></label>
       </div>
-      <label>{t("Observaciones")}<textarea name="notes" /></label>
       {message && <p className={failed ? "error" : "status"} role={failed ? "alert" : "status"}>{message}</p>}
       <button className="button" disabled={busy}>{t(failed ? "Reintentar" : "Guardar")}</button>
     </form>}
@@ -57,7 +56,7 @@ export function Workshop({ role }: { role: Role }) {
       <h2>{t("Historial de mantenimiento")}</h2>
       {maintenance.length ? <ul className="records">{maintenance.map((item) => <li key={item.id_mantenimiento}>
         <span>{item.placa} · {item.tipo_mantenimiento} · {item.fecha_programada}</span>
-        {item.costo_total !== undefined && <strong>{formatMoney(item.costo_total)}</strong>}
+        {item.costo_total !== null && <strong>{formatMoney(item.costo_total)}</strong>}
       </li>)}</ul> : <p>{t("No hay registros.")}</p>}
     </section>
   </div>;
