@@ -7,7 +7,7 @@ import { USE_MOCKS } from "../../app/services/catalog.service";
 import { getPanelData, storeVehicle } from "../../app/services/panel.service";
 import type { Session } from "../../app/services/session.service";
 import { formatDateTime, readLocalDateTime } from "../../lib/format";
-import { canAccess, modules, roles, type Module } from "../../lib/permissions";
+import { canAccess, modules, puedeGestionar, roles, type Module } from "../../lib/permissions";
 import { Access } from "../layout/access";
 import { usePreferences } from "../layout/preferences";
 import { ResourceState } from "../ui/resource-state";
@@ -57,14 +57,14 @@ function StaffPanel({ session, module }: { session: Session; module?: Module }) 
 }
 
 function ModuleContent({ session, module }: { session: Session; module: Module }) {
-  const permitted = (action: string) => canAccess(session.role, module, action);
-  if (module === "decisions" || module === "reports") return <Decisions mode={module === "reports" && permitted("export") ? "report" : "overview"} />;
+  const manages = puedeGestionar(session.role, module);
+  if (module === "decisions" || module === "reports") return <Decisions mode={module === "reports" && manages ? "report" : "overview"} />;
   if (!USE_MOCKS) return <ModuleRecords session={session} module={module} />;
-  if ((module === "branches" || module === "pricing") && permitted("edit")) return <><ConfigurationPanel section={module} />{module === "pricing" && <ChargeSettings />}</>;
+  if (module === "branches" || module === "pricing") return <><ConfigurationPanel section={module} readOnly={!manages} />{module === "pricing" && <ChargeSettings readOnly={!manages} />}</>;
   if (module === "workshop") return <><Workshop role={session.role} /><Incidents role={session.role} context="workshop" /></>;
   if (module === "incidents") return <Incidents role={session.role} context="incidents" />;
   if (module === "reservations") return <StaffReservations role={session.role} />;
-  if (module === "invoices") return <InvoicePanel permission={permitted("issue") ? "issue" : "read"} />;
+  if (module === "invoices") return <InvoicePanel permission={manages ? "issue" : "read"} />;
   if (module === "receivables") return <ReceivablesPanel />;
   if (module === "late") return <LateReturns />;
   if (module === "clients") return <ClientDirectory session={session} />;
@@ -95,7 +95,7 @@ function ModuleRecords({ session, module }: { session: Session; module: Module }
   const resource = useResource(load);
   const [editor, setEditor] = useState<{ vehicle?: VehicleRecord }>();
   const [message, setMessage] = useState("");
-  const permitted = (action: string) => canAccess(session.role, module, action);
+  const manages = puedeGestionar(session.role, module);
 
   async function markClean(vehicle: VehicleRecord) {
     try {
@@ -107,11 +107,11 @@ function ModuleRecords({ session, module }: { session: Session; module: Module }
 
   if (!resource.value || resource.failed) return <ResourceState {...resource} />;
   return <div className="stack">
-    {module === "employees" && permitted("create") && <EmployeeForm saved={resource.retry} />}
-    {module === "fleet" && permitted("create") && <button className="button" onClick={() => setEditor({})}>{t("Registrar vehículo")}</button>}
+    {module === "employees" && manages && <EmployeeForm saved={resource.retry} />}
+    {module === "fleet" && manages && <button className="button" onClick={() => setEditor({})}>{t("Registrar vehículo")}</button>}
     {editor && <FleetForm key={editor.vehicle?.placa ?? "new"} vehicle={editor.vehicle} finish={() => { setEditor(undefined); resource.retry(); }} />}
-    {permitted("payment") && <PaymentForm session={session} module={module} refresh={resource.retry} />}
-    {(module === "handover" || module === "returns") && permitted("record") && <>
+    {canAccess(session.role, module, "payment") && <PaymentForm session={session} module={module} refresh={resource.retry} />}
+    {(module === "handover" || module === "returns") && manages && <>
       <OperationsDraft kind={module} userId={session.userId} afterSave={resource.retry} />
       <HandoverHistory kind={module} />
     </>}
@@ -119,8 +119,8 @@ function ModuleRecords({ session, module }: { session: Session; module: Module }
     {resource.value.length ? <div className="category-list">
       {resource.value.map((record, index) => <article className="panel-card" key={index}>
         <dl className="breakdown">{Object.entries(record).filter(([key, value]) => Object.hasOwn(labels, key) && value !== undefined).map(([key, value]) => <div key={key}><dt>{t(labels[key])}</dt><dd>{key === "nextPickup" ? formatDateTime(readLocalDateTime(String(value))) : t(String(value))}</dd></div>)}</dl>
-        {module === "fleet" && permitted("edit") && <button className="button secondary" onClick={() => setEditor({ vehicle: record as VehicleRecord })}>{t("Modificar")}</button>}
-        {module === "cleaning" && permitted("complete") && <button className="button" onClick={() => void markClean(record as VehicleRecord)}>{t("Marcar como limpio")}</button>}
+        {module === "fleet" && manages && <button className="button secondary" onClick={() => setEditor({ vehicle: record as VehicleRecord })}>{t("Modificar")}</button>}
+        {module === "cleaning" && manages && <button className="button" onClick={() => void markClean(record as VehicleRecord)}>{t("Marcar como limpio")}</button>}
       </article>)}
     </div> : <p className="notice">{t("No hay registros.")}</p>}
     {pending[module] && <p className="notice">{t("Pendientes de integración")} · {t(pending[module])}</p>}

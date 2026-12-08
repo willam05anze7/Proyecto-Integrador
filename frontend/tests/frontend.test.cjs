@@ -9,7 +9,7 @@ require.extensions[".ts"] = (module, filename) => {
   module._compile(result.outputText, filename);
 };
 
-const { identifyRole, canAccess, modules, permissions } = require("../lib/permissions.ts");
+const { identifyRole, canAccess, accessLevel, puedeGestionar, modules, permissions } = require("../lib/permissions.ts");
 const { validateDates, isOfAge } = require("../lib/validations.ts");
 const { quoteRental } = require("../lib/quotation.ts");
 const { advanceExpiresAt, advanceIsExpired } = require("../lib/advance.ts");
@@ -31,31 +31,73 @@ test("catalog combines fuel, daily price and branch with inclusive limits", () =
   assert.deepEqual(matches("fuel=electrico&branch=1"), ["A", "C"]);
 });
 
-test("Dueño and Administrador resolve to the same permissions", () => {
+test("every module belongs to exactly one group of the matrix", () => {
+  const { groups } = require("../lib/permissions.ts");
+  const assigned = Object.values(groups).flat();
+  assert.deepEqual([...assigned].sort(), Object.keys(modules).sort());
+});
+
+test("Dueño and Administrador manage admin modules and only consult operations", () => {
   assert.equal(identifyRole(" Dueño "), identifyRole("Administrador"));
-  for (const module of Object.keys(modules)) assert.equal(canAccess("owner", module), true);
+  for (const module of Object.keys(modules)) assert.equal(accessLevel("owner", module) !== "none", true);
+  for (const module of ["reservations", "clients", "fleet", "pricing", "incidents", "reports", "employees"]) {
+    assert.equal(puedeGestionar("owner", module), true, module);
+  }
+  for (const module of ["handover", "returns", "late", "cleaning", "billing", "invoices", "receivables", "register", "workshop", "parts"]) {
+    assert.equal(accessLevel("owner", module), "consulta", module);
+    assert.equal(canAccess("owner", module, "read"), true, module);
+    assert.equal(canAccess("owner", module, "payment"), false, module);
+  }
   assert.equal(canAccess("owner", "audit", "edit"), false);
 });
 
-test("Mostrador has no vehicle administration, employee access or reports", () => {
+test("Mostrador manages reservations, clients and payments, and consults fleet and pricing", () => {
   assert.equal(identifyRole("Vendedor"), "counter");
-  for (const module of ["fleet", "employees", "reports", "decisions"]) assert.equal(canAccess("counter", module), false);
+  for (const module of ["reservations", "availability", "clients", "billing", "invoices"]) {
+    assert.equal(puedeGestionar("counter", module), true, module);
+  }
+  for (const module of ["fleet", "pricing"]) assert.equal(accessLevel("counter", module), "consulta", module);
+  for (const module of ["employees", "reports", "decisions", "incidents", "cleaning", "workshop"]) {
+    assert.equal(accessLevel("counter", module), "none", module);
+  }
   assert.equal(canAccess("counter", "reservations", "replace"), true);
+  assert.equal(canAccess("counter", "fleet", "edit"), false);
 });
 
-test("Entrega y recepción records payments from the delivery flow", () => {
-  assert.deepEqual(Object.keys(permissions.handover), ["handover", "returns", "late"]);
+test("Entrega y recepción manages delivery and cleaning and consults three modules", () => {
+  for (const module of ["handover", "returns", "cleaning"]) assert.equal(puedeGestionar("handover", module), true, module);
   assert.equal(canAccess("handover", "handover", "payment"), true);
-  assert.equal(canAccess("handover", "billing"), false);
+  for (const module of ["reservations", "clients", "fleet"]) assert.equal(accessLevel("handover", module), "consulta", module);
+  assert.equal(accessLevel("handover", "billing"), "none");
 });
 
-test("maintenance, billing and customers have distinct module access", () => {
-  assert.deepEqual(Object.keys(permissions.maintenance), ["cleaning", "workshop", "parts"]);
-  assert.deepEqual(Object.keys(permissions.billing), ["billing", "invoices", "receivables", "register"]);
+test("Mantenimiento manages workshop and incidents and only consults fleet", () => {
+  for (const module of ["workshop", "parts", "incidents"]) assert.equal(puedeGestionar("maintenance", module), true, module);
+  assert.equal(accessLevel("maintenance", "fleet"), "consulta");
+  assert.equal(accessLevel("maintenance", "cleaning"), "none");
+  assert.equal(canAccess("maintenance", "incidents", "report"), true);
+});
+
+test("Cajero manages payments and cash and consults four modules", () => {
+  for (const module of ["billing", "invoices", "receivables", "register"]) {
+    assert.equal(puedeGestionar("billing", module), true, module);
+  }
+  for (const module of ["reservations", "handover", "clients", "incidents"]) {
+    assert.equal(accessLevel("billing", module), "consulta", module);
+  }
   assert.equal(canAccess("billing", "billing", "discount"), true);
   assert.equal(canAccess("billing", "billing", "fine"), true);
+  assert.equal(accessLevel("billing", "fleet"), "none");
   assert.deepEqual(Object.keys(permissions.customer), []);
   assert.equal(identifyRole("unknown"), undefined);
+});
+
+test("consulta only allows read and gestiona enables every module action", () => {
+  assert.equal(canAccess("counter", "pricing", "read"), true);
+  assert.equal(canAccess("counter", "pricing", "edit"), false);
+  assert.equal(canAccess("counter", "clients", "create"), true);
+  assert.equal(canAccess("handover", "fleet", "read"), true);
+  assert.equal(canAccess("handover", "fleet", "create"), false);
 });
 
 test("date validation applies La Paz time and rejects past or reversed dates", () => {

@@ -11,7 +11,7 @@ const labels: Record<keyof ReturnRates, string> = {
   fuelPoint: "Cargo por punto de combustible faltante (Bs.)", cleaning: "Cargo por limpieza (Bs.)",
 };
 
-export function ChargeSettings() {
+export function ChargeSettings({ readOnly = false }: { readOnly?: boolean }) {
   const { t, error } = usePreferences();
   const [rates] = useState(getChargeRates);
   const [status, setStatus] = useState("");
@@ -31,9 +31,9 @@ export function ChargeSettings() {
   return <form className="panel-card stack" onSubmit={submit}>
     <h2>{t("Cargos de devolución de demostración")}</h2>
     <div className="field-grid">{(Object.keys(labels) as (keyof ReturnRates)[]).map((key) => (
-      <label key={key}>{t(labels[key])}<input name={key} defaultValue={rates[key]} type="number" min="0" step="0.01" required /></label>
+      <label key={key}>{t(labels[key])}<input name={key} defaultValue={rates[key]} type="number" min="0" step="0.01" disabled={readOnly} required={!readOnly} /></label>
     ))}</div>
-    {status && <p className={failed ? "error" : "status"} role={failed ? "alert" : "status"}>{status}</p>}
-    <button className="button">{t(failed ? "Reintentar" : "Guardar")}</button>
+    {!readOnly && status && <p className={failed ? "error" : "status"} role={failed ? "alert" : "status"}>{status}</p>}
+    {!readOnly && <button className="button">{t(failed ? "Reintentar" : "Guardar")}</button>}
   </form>;
 }

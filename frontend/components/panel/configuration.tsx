@@ -14,7 +14,7 @@ const fields: Record<Configuration, readonly Field[]> = {
 };
 const groupNames: Record<Configuration, string> = { branches: "Sucursales", categories: "Categorías", hours: "Horarios", rates: "Tarifas por vehículo", extras: "Extras" };
 
-export function ConfigurationPanel({ section }: { section: "branches" | "pricing" }) {
+export function ConfigurationPanel({ section, readOnly = false }: { section: "branches" | "pricing"; readOnly?: boolean }) {
   const { t } = usePreferences();
   const groups: Configuration[] = section === "branches" ? ["branches", "hours", "categories"] : ["rates", "extras"];
   return <div className="stack">{groups.map((key) => <section key={key} className="stack">
@@ -22,13 +22,13 @@ export function ConfigurationPanel({ section }: { section: "branches" | "pricing
     <div className="category-list">
       {getConfiguration(key).map((row) => {
         const id = Number(Reflect.get(row, recordIds[key]));
-        return <ConfigurationForm key={id} table={key} id={id} row={row} />;
+        return <ConfigurationForm key={id} table={key} id={id} row={row} readOnly={readOnly} />;
       })}
     </div>
   </section>)}</div>;
 }
 
-function ConfigurationForm({ table, id, row }: { table: Configuration; id: number; row: object }) {
+function ConfigurationForm({ table, id, row, readOnly }: { table: Configuration; id: number; row: object; readOnly: boolean }) {
   const { t, error } = usePreferences();
   const [message, setMessage] = useState("");
   const [failed, setFailed] = useState(false);
@@ -50,9 +50,10 @@ function ConfigurationForm({ table, id, row }: { table: Configuration; id: numbe
     <h3>{String(name)}</h3>
     {fields[table].map(([key, label, type]) => <label key={key}>{t(label)}
       <input name={key} type={type ?? "text"} defaultValue={Reflect.get(row, key)} min={type === "number" ? 0.01 : undefined}
-        step={type === "number" ? "0.01" : undefined} required={["nombre", "precio", "precio_dia", "dia_inicio", "dia_fin", "hora_apertura", "hora_cierre"].includes(key)} />
+        step={type === "number" ? "0.01" : undefined} disabled={readOnly}
+        required={!readOnly && ["nombre", "precio", "precio_dia", "dia_inicio", "dia_fin", "hora_apertura", "hora_cierre"].includes(key)} />
     </label>)}
-    {message && <p role={failed ? "alert" : "status"} className={failed ? "error" : "status"}>{message}</p>}
-    <button className="button" type="submit">{t(failed ? "Reintentar" : "Guardar")}</button>
+    {!readOnly && message && <p role={failed ? "alert" : "status"} className={failed ? "error" : "status"}>{message}</p>}
+    {!readOnly && <button className="button" type="submit">{t(failed ? "Reintentar" : "Guardar")}</button>}
   </form>;
 }

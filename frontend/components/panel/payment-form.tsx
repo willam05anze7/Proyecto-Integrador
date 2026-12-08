@@ -3,7 +3,7 @@
 import { useCallback, useState, type FormEvent } from "react";
 import { getReservations, recordPayment } from "../../app/services/rental.service";
 import type { Session } from "../../app/services/session.service";
-import { canAccess, type Module } from "../../lib/permissions";
+import { puedeGestionar, type Module } from "../../lib/permissions";
 import { usePreferences } from "../layout/preferences";
 import { ResourceState } from "../ui/resource-state";
 import { useResource } from "../ui/use-resource";
@@ -18,7 +18,7 @@ export function PaymentForm({ session, module, refresh }: { session: Session; mo
   const [message, setMessage] = useState("");
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const canRecordGuarantee = canAccess(session.role, module, "guarantee");
+  const canRecordGuarantee = puedeGestionar(session.role, module);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
