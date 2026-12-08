@@ -16,7 +16,7 @@ Abre `http://localhost:3000`. Entra a `/catalogo` para probar la búsqueda por m
 
 ## Cómo está hecho
 
-El frontend usa Next.js con App Router, React y TypeScript. Las carpetas entre paréntesis agrupan pantallas sin cambiar sus URL. La API usa FastAPI y se conecta a Supabase. El frontend usa datos de demostración por defecto y varias operaciones se guardan en el navegador. Consulta [PENDIENTES.md](./PENDIENTES.md) como referencia de la integración y la base de datos.
+El frontend usa Next.js con App Router, React y TypeScript. Las carpetas entre paréntesis agrupan pantallas sin cambiar sus URL. La API usa FastAPI y se conecta a Supabase. El frontend usa datos de demostración por defecto y varias operaciones se guardan en el navegador. Consulta [ENTREGA_FRONTEND.md](../docs/ENTREGA_FRONTEND.md) como referencia de la integración y la base de datos.
 
 | Ubicación | Qué encontrarás |
 | --- | --- |
@@ -32,4 +32,4 @@ El frontend usa Next.js con App Router, React y TypeScript. Las carpetas entre p
 1. Abre `app/globals.css` y ajusta la paleta en `:root` y `:root[data-theme="dark"]`. Revisa el contraste del texto, los enlaces, el foco, los campos y los estados en ambos temas.
 2. Trabaja en `components/catalog/` para mejorar la jerarquía y el espaciado del formulario y las tarjetas. Dale prioridad al nombre del vehículo, el precio por día, el combustible y el botón para ver la ficha.
 3. Prueba el catálogo en móvil y escritorio, en español e inglés. Comprueba que los campos sean fáciles de leer, que se pueda navegar con teclado y que se entiendan los estados de carga, error y búsqueda sin resultados.
-4. Recorre inicio, catálogo, ficha, reserva y panel después de los cambios. Ejecuta `npm test` para revisar las reglas del frontend. Mantén el trabajo de rediseño en los componentes y estilos, y conserva `PENDIENTES.md` como referencia.
+4. Recorre inicio, catálogo, ficha, reserva y panel después de los cambios. Ejecuta `npm test` para revisar las reglas del frontend. Mantén el trabajo de rediseño en los componentes y estilos, y conserva [ENTREGA_FRONTEND.md](../docs/ENTREGA_FRONTEND.md) como referencia.
