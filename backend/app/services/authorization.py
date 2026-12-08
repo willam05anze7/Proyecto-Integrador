@@ -18,6 +18,11 @@ PERMISSIONS = {
     ("fleet", "history"): ("empleado", "owner"),
     ("fleet", "documents"): ("empleado", "owner"),
     ("fleet", "transfer"): ("empleado", "owner"),
+    ("pricing", "read"): (("empleado", "owner"), ("empleado", "counter"), ("empleado", "billing")),
+    ("pricing", "edit"): ("empleado", "owner"),
+    ("pricing", "discount"): (("empleado", "owner"), ("empleado", "counter"), ("empleado", "billing")),
+    ("pricing", "request_discount"): (("empleado", "counter"), ("empleado", "billing")),
+    ("pricing", "approve_discount"): ("empleado", "owner"),
 }
 
 
@@ -33,11 +38,12 @@ def allows(profile: UserProfile, module: str, action: str) -> bool:
         return profile.tipo_perfil == "empleado" and profile.estado.strip().casefold() == "activo" and role in {
             "owner", "counter", "maintenance", "handover",
         }
-    return (
-        role is not None
-        and profile.estado.strip().casefold() == "activo"
-        and PERMISSIONS.get((module, action)) == (profile.tipo_perfil, role)
-    )
+    permission = PERMISSIONS.get((module, action))
+    if isinstance(permission, tuple) and permission and isinstance(permission[0], tuple):
+        granted = (profile.tipo_perfil, role) in permission
+    else:
+        granted = permission == (profile.tipo_perfil, role)
+    return role is not None and profile.estado.strip().casefold() == "activo" and granted
 
 
 def owns_resource(profile: UserProfile, kind: str, owner_id: int) -> bool:

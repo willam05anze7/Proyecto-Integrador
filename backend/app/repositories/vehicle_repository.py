@@ -15,7 +15,9 @@ PUBLIC_COLUMNS = (
     "id_vehiculo,placa,anio,color,tarifa_dia,tarifa_semana,tarifa_mes,"
     "id_modelo,id_sucursal,id_categoria,imagen_url,tipo_combustible,transmision,"
     "modelo!vehiculo_id_modelo_fkey(nombre_modelo,marca),"
-    "categoria!vehiculo_id_categoria_fkey(nombre),sucursal!vehiculo_id_sucursal_fkey(nombre)"
+    "categoria!vehiculo_id_categoria_fkey(nombre,autoruta_tarifa_categoria!"
+    "autoruta_tarifa_categoria_id_categoria_fkey(tarifa_dia,tarifa_semana,tarifa_mes)),"
+    "sucursal!vehiculo_id_sucursal_fkey(nombre)"
 )
 VEHICLE_COLUMNS = PUBLIC_COLUMNS + ",kilometraje_actual,monto_garantia,sector_estacionamiento,estado"
 RESOURCE_COLUMNS = {
@@ -37,9 +39,28 @@ class VehicleRepository:
         self.client = client
 
     def list_vehicles(self, filters: dict, offset: int, limit: int, public: bool = False) -> list:
+        price_filters = {key: filters.get(key) for key in ("min_price", "max_price") if filters.get(key) is not None}
+        if price_filters:
+            matches = []
+            page_offset = 0
+            page_size = 500
+            while True:
+                page = self._vehicle_page(filters, public, page_offset, page_size, omit_price=True)
+                projected = [self._project(row, public) for row in page]
+                matches.extend(row for row in projected if self._matches_price(row, price_filters))
+                if len(page) < page_size:
+                    return matches[offset:offset + limit]
+                page_offset += page_size
+
+        rows = self._vehicle_page(filters, public, offset, limit)
+        return [self._project(row, public) for row in rows]
+
+    def _vehicle_page(self, filters: dict, public: bool, offset: int, limit: int, omit_price: bool = False) -> list:
         query = self.client.table("vehiculo").select(PUBLIC_COLUMNS if public else VEHICLE_COLUMNS)
         for key, value in filters.items():
             if value is None:
+                continue
+            if omit_price and key in {"min_price", "max_price"}:
                 continue
             if key == "q":
                 query = query.ilike("placa", f"%{value}%")
@@ -52,8 +73,15 @@ class VehicleRepository:
                 query = query.gte("tarifa_dia", value)
             else:
                 query = query.eq(key, value)
-        rows = query.order("id_vehiculo").range(offset, offset + limit - 1).execute().data
-        return [self._project(row, public) for row in rows]
+        return query.order("id_vehiculo").range(offset, offset + limit - 1).execute().data
+
+    @staticmethod
+    def _matches_price(row: dict, filters: dict) -> bool:
+        rate = row["tarifa_dia"]
+        return rate is not None and (
+            ("min_price" not in filters or rate >= filters["min_price"])
+            and ("max_price" not in filters or rate <= filters["max_price"])
+        )
 
     def get(self, identifier: int | str, public: bool = False):
         column = "id_vehiculo" if isinstance(identifier, int) else "placa"
@@ -123,6 +151,12 @@ class VehicleRepository:
     @staticmethod
     def _project(row: dict, public: bool):
         values = dict(row)
+        category = values["categoria"]
+        category_rates = category.get("autoruta_tarifa_categoria") or []
+        if isinstance(category_rates, dict):
+            values.update(category_rates)
+        elif category_rates:
+            values.update(category_rates[0])
         values["marca"] = values["modelo"]["marca"]
         values["modelo"] = values["modelo"]["nombre_modelo"]
         values["categoria"] = values["categoria"]["nombre"]

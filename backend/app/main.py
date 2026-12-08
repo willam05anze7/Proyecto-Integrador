@@ -15,6 +15,7 @@ from app.api.routes.users import router as users_router
 from app.api.routes.vehicles import router as vehicles_router
 from app.api.routes.vehicles import catalog as catalog_router
 from app.api.routes.fleet_operations import router as fleet_operations_router
+from app.api.routes.pricing import router as pricing_router
 from app.core.config import get_settings
 from app.core.image_upload import LimitImageRequest
 
@@ -41,7 +42,9 @@ async def handle_validation_error(request: Request, error: RequestValidationErro
         detail = "Ingresa un correo y una contraseña válidos."
     elif path in account_paths or path == "/api/v1/users" or path.startswith("/api/v1/users/"):
         detail = "Revisa los campos enviados e inténtalo nuevamente."
-    elif path in {"/api/v1/branches", "/api/v1/categories"} or path.startswith(("/api/v1/branches/", "/api/v1/categories/")):
+    elif path in {"/api/v1/branches", "/api/v1/categories"} or path.startswith(
+        ("/api/v1/branches/", "/api/v1/categories/", "/api/v1/pricing/")
+    ):
         detail = "Revisa los datos de configuración."
         for issue in error.errors():
             validation_error = issue.get("ctx", {}).get("error")
@@ -70,6 +73,7 @@ app.include_router(users_router, prefix="/api/v1")
 app.include_router(vehicles_router, prefix="/api/v1")
 app.include_router(catalog_router, prefix="/api/v1")
 app.include_router(fleet_operations_router, prefix="/api/v1")
+app.include_router(pricing_router, prefix="/api/v1")
 
 
 @app.get("/health")

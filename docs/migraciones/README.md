@@ -1,6 +1,6 @@
-# Integración local de AutoRuta · módulos 01 a 03
+# Integración local de AutoRuta · módulos 01 a 05
 
-Rama de trabajo `feature/backend-auth`, base `fda3a29`. El inventario real de Supabase y el DDL entregado son referencias de compatibilidad. Los cuatro scripts de este directorio sustituyen para la instalación a las propuestas anteriores, que se conservan como antecedentes. El DDL entregado es de contexto. Entre las diferencias verificadas están las restricciones únicas de modelo y horario en la instancia real. No se aplicó SQL ni se modificó Storage.
+El inventario real de Supabase y el DDL entregado son referencias de compatibilidad. Los pasos 1–4 describen la base anterior de identidades, seguridad, configuración y flota. El paso 5 es el módulo de tarifas de la rama `feature/tarifas`, basada en `dev`; reutiliza temporadas y extras existentes. Las propuestas anteriores se conservan como antecedentes. Entre las diferencias verificadas están las restricciones únicas de modelo y horario en la instancia real. No se aplicó SQL ni se modificó Storage.
 
 ## Decisiones del documento oficial 
 
@@ -25,6 +25,7 @@ Rama de trabajo `feature/backend-auth`, base `fda3a29`. El inventario real de Su
 | 2 | [02_seguridad.sql](02_seguridad.sql) | Instala bitácora, controles de acceso, sesiones, actualizaciones administrativas y vinculación de cuentas con triggers. Concede acceso a las RPC en la misma transacción que instala sus dependencias. Comprueba los permisos, la vinculación con Auth y el rol real del administrador. |
 | 3 | [03_configuracion.sql](03_configuracion.sql) | Instala reemplazo transaccional de horarios y escrituras de sucursales, categorías y teléfonos. Verifica el índice de teléfono por sucursal, el control de revisión y la atomicidad de la bitácora. |
 | 4 | [04_flota.sql](04_flota.sql) | Instala escrituras de flota y metadatos de revisión, impuesto y rastreador. Mantiene bloqueadas ambas operaciones de traslado. Comprueba que los IDs se asignan por los mecanismos existentes y que el evento de rastreador identifica el vehículo. |
+| 5 | [06_tarifas.sql](06_tarifas.sql) | Instala precios por categoría, planes de kilometraje, reglas y solicitudes de descuento. Reutiliza `temporada` y `extra`. No ejecutar sin revisión del equipo; prueba las cotizaciones y permisos en una instancia aislada. |
 
 Aplica cada archivo completo con una conexión administrativa autorizada, en el orden de la tabla. Cada paso abre y confirma su transacción. Ejecuta `has_function_privilege` para `anon`, `authenticated` y `service_role`, revisa `prosecdef` y `proconfig` en `pg_proc` para confirmar `search_path` vacío y ejecuta las pruebas aisladas de abajo antes de habilitar cada capacidad. Mantén RLS habilitado en tablas de negocio, auxiliares y `storage.objects`.
 
@@ -69,6 +70,8 @@ Comprueba carga solo por el servidor, lectura pública de las fotos, imposibilid
 - **Recuperación.** Ante un fallo, primero baja las banderas afectadas y revoca las RPC de escritura relacionadas si corresponde. Una transacción de instalación fallida revierte sus cambios. Tras confirmar una instalación, conserva la bitácora, las cuentas nuevas, las referencias de Storage y las restricciones que ya protegen datos. Volver a imponer `NOT NULL` requiere revisar las cuentas creadas. Restaurar un respaldo sustituye cambios posteriores y requiere autorización por separado. Para retirar triggers, coordina con el cierre de altas e invitaciones y trata por separado identidades ya vinculadas. Ninguna reversión genérica borra datos ni objetos.
 
 Las revisiones y propuestas originales siguen como antecedentes. Las pruebas de PostgreSQL, Auth, Storage y coordinación de traslados requieren una instancia aislada autorizada.
+
+El detalle de endpoints, reglas de cálculo, roles y habilitación del módulo 05 está en [modulo05-tarifas.md](../modulo05-tarifas.md).
 
 ## Archivos intervenidos en esta consolidación
 
