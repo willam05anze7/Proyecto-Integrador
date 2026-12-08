@@ -1,12 +1,22 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.api.routes.auth import router as auth_router
+from app.api.routes.audit import router as audit_router
+from app.api.routes.branches import router as branches_router
+from app.api.routes.categories import router as categories_router
+from app.api.routes.recovery import router as recovery_router
 from app.api.routes.users import router as users_router
 from app.api.routes.vehicles import router as vehicles_router
+from app.api.routes.vehicles import catalog as catalog_router
+from app.api.routes.fleet_operations import router as fleet_operations_router
 from app.core.config import get_settings
+from app.core.image_upload import LimitImageRequest
 
 settings = get_settings()
 
@@ -19,17 +29,47 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="Global Car API", version="0.1.0", lifespan=lifespan)
 
+
+@app.exception_handler(RequestValidationError)
+async def handle_validation_error(request: Request, error: RequestValidationError):
+    path = request.url.path.rstrip("/")
+    account_paths = {
+        "/api/v1/auth/register", "/api/v1/auth/accept-invitation",
+        "/api/v1/auth/recover", "/api/v1/auth/reset-password",
+    }
+    if path == "/api/v1/auth/login":
+        detail = "Ingresa un correo y una contraseña válidos."
+    elif path in account_paths or path == "/api/v1/users" or path.startswith("/api/v1/users/"):
+        detail = "Revisa los campos enviados e inténtalo nuevamente."
+    elif path in {"/api/v1/branches", "/api/v1/categories"} or path.startswith(("/api/v1/branches/", "/api/v1/categories/")):
+        detail = "Revisa los datos de configuración."
+        for issue in error.errors():
+            validation_error = issue.get("ctx", {}).get("error")
+            if isinstance(validation_error, ValueError):
+                detail = str(validation_error)
+                break
+    else:
+        return await request_validation_exception_handler(request, error)
+    return JSONResponse({"detail": detail}, status_code=422, headers={"Cache-Control": "no-store"})
+
+app.add_middleware(LimitImageRequest)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.frontend_origins,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "DELETE"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Content-Type"],
 )
 
 app.include_router(auth_router, prefix="/api/v1")
+app.include_router(audit_router, prefix="/api/v1")
+app.include_router(branches_router, prefix="/api/v1")
+app.include_router(categories_router, prefix="/api/v1")
+app.include_router(recovery_router, prefix="/api/v1")
 app.include_router(users_router, prefix="/api/v1")
 app.include_router(vehicles_router, prefix="/api/v1")
+app.include_router(catalog_router, prefix="/api/v1")
+app.include_router(fleet_operations_router, prefix="/api/v1")
 
 
 @app.get("/health")

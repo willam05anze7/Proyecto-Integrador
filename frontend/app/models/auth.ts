@@ -1,15 +1,16 @@
 export type UserProfile = {
-  id_usuario: number;
+  id_perfil: number;
   nombre: string;
-  usuario: string;
-  rol: string;
-  sucursal: string;
+  email: string;
+  tipo_perfil: "empleado" | "cliente";
+  estado: string;
+  rol: string | null;
+  sucursal: string | null;
 };
 
 export type LoginCredentials = {
-  username: string;
+  email: string;
   password: string;
-  rememberMe: boolean;
 };
 
 export type UserCatalogOption = {
@@ -21,6 +22,10 @@ export type ManagedUser = {
   id_usuario: number;
   nombre: string;
   usuario: string;
+  email: string | null;
+  estado: string;
+  id_rol: number;
+  id_sucursal: number;
   rol: string;
   sucursal: string;
 };
@@ -28,7 +33,19 @@ export type ManagedUser = {
 export type NewUser = {
   nombre: string;
   usuario: string;
-  password: string;
+  email: string;
   id_rol: number;
   id_sucursal: number;
+};
+
+export type EmployeeChanges = Partial<Omit<NewUser, "email">>;
+
+export type CustomerRegistration = LoginCredentials & {
+  nombre: string;
+  apellido: string;
+  telefono: string;
+  tipo_documento: "CI" | "PASAPORTE";
+  numero_documento: string;
+  fecha_nacimiento: string;
+  tipo_cliente: "local" | "turista";
 };

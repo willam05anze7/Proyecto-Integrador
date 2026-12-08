@@ -6,18 +6,19 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { DEMO_RULES, APP_NAME } from "../../lib/constants";
 import { getSession, signOut, type Session } from "../../app/services/session.service";
+import { AuthApiError, recordSessionActivity } from "../../app/services/auth.service";
 import { USE_MOCKS } from "../../app/services/catalog.service";
 import { usePreferences } from "./preferences";
 
 export function useSession() {
   const path = usePathname();
-  const [state, setState] = useState<{ pending: boolean; session?: Session }>({ pending: true });
+  const [state, setState] = useState<{ pending: boolean; session?: Session; failed?: boolean }>({ pending: true });
   useEffect(() => {
     let current = true;
     function refresh() {
       void getSession().then(
         (session) => { if (current) setState({ pending: false, session }); },
-        () => { if (current) setState({ pending: false }); },
+        () => { if (current) setState((previous) => ({ ...previous, pending: false, failed: true })); },
       );
     }
     refresh();
@@ -29,13 +30,61 @@ export function useSession() {
 
 export function SiteShell({ children }: { children: ReactNode }) {
   const { language, setLanguage, theme, toggleTheme, t, error } = usePreferences();
-  const isLoginPage = usePathname() === "/login";
+  const path = usePathname();
+  const isLoginPage = path === "/login";
   const { session } = useSession();
   const [message, setMessage] = useState("");
   const router = useRouter();
 
   useEffect(() => {
-    if (!session) return;
+    if (USE_MOCKS || !session) return;
+    let active = true;
+    let requestPending = false;
+    function expire() {
+      if (!active) return;
+      const area = path.split("/")[1];
+      if (["panel", "reservar", "mis-reservas", "mi-perfil"].includes(area)) {
+        router.replace("/login?expired=1");
+      } else {
+        window.dispatchEvent(new Event("auto-card.session-change"));
+      }
+    }
+    async function sendActivity(event: Event) {
+      if (!event.isTrusted || document.visibilityState !== "visible" || requestPending) return;
+      if (event instanceof KeyboardEvent && event.repeat) return;
+      requestPending = true;
+      try {
+        await recordSessionActivity();
+      } catch (reason) {
+        if (reason instanceof AuthApiError && [401, 403].includes(reason.status)) expire();
+      } finally {
+        requestPending = false;
+      }
+    }
+    async function checkSession() {
+      if (document.visibilityState === "visible") {
+        try {
+          if (!await getSession()) expire();
+        } catch {
+          // Network errors and an in-progress rotation can be retried on the next request.
+        }
+      }
+    }
+    const timer = window.setInterval(() => void checkSession(), 60_000);
+    document.addEventListener("visibilitychange", checkSession);
+    window.addEventListener("pointerdown", sendActivity);
+    window.addEventListener("keydown", sendActivity);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", checkSession);
+      window.removeEventListener("pointerdown", sendActivity);
+      window.removeEventListener("keydown", sendActivity);
+    };
+  }, [session, path, router]);
+
+  useEffect(() => {
+    if (!USE_MOCKS || !session) return;
     const interval = 15_000;
     let activity = Date.now();
     let refreshed = activity;

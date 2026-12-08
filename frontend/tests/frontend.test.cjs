@@ -15,6 +15,83 @@ const { quoteRental } = require("../lib/quotation.ts");
 const { advanceExpiresAt, advanceIsExpired } = require("../lib/advance.ts");
 const { safeRedirect } = require("../lib/navigation.ts");
 const { filterCatalog, readSearch } = require("../lib/catalog-filters.ts");
+const { isUserProfile, profileRole } = require("../lib/web-auth.ts");
+
+test("real profiles use the API contract and separate employee and customer roles", () => {
+  const profile = { id_perfil: 7, nombre: "Ana", email: "ana@example.test", estado: "activo" };
+  const employee = { ...profile, tipo_perfil: "empleado", rol: "Dueño", sucursal: "Sucre" };
+  const customer = { ...profile, tipo_perfil: "cliente", rol: null, sucursal: null };
+
+  assert.equal(isUserProfile(employee), true);
+  assert.equal(profileRole(employee), "owner");
+  assert.equal(isUserProfile(customer), true);
+  assert.equal(profileRole(customer), "customer");
+  assert.equal(isUserProfile({ ...customer, rol: "Administrador" }), false);
+  assert.equal(profileRole({ ...employee, rol: "Cliente" }), undefined);
+  assert.equal(isUserProfile({ id_usuario: 7, usuario: "ana", rol: "Administrador" }), false);
+});
+
+test("real middleware ignores the demo role and uses the verified backend profile", async (context) => {
+  const { NextRequest } = require("next/server");
+  const { middleware } = require("../middleware.ts");
+  const previousMode = process.env.NEXT_PUBLIC_USE_MOCKS;
+  const previousFetch = global.fetch;
+  process.env.NEXT_PUBLIC_USE_MOCKS = "false";
+  context.after(() => {
+    if (previousMode === undefined) delete process.env.NEXT_PUBLIC_USE_MOCKS;
+    else process.env.NEXT_PUBLIC_USE_MOCKS = previousMode;
+    global.fetch = previousFetch;
+  });
+  const request = (cookie) => new NextRequest("https://web.example.test/panel", { headers: { Cookie: cookie } });
+  global.fetch = () => { throw new Error("No backend request expected for the demo cookie"); };
+  const demo = await middleware(request("auto-card.role=owner"));
+  assert.equal(new URL(demo.headers.get("location")).pathname, "/login");
+
+  global.fetch = async (url, init) => {
+    assert.equal(new URL(url).pathname, "/api/v1/auth/me");
+    assert.equal(init.headers.get("Cookie"), "autoruta_session=test.access.token");
+    return Response.json({
+      id_perfil: 2, nombre: "Cliente", email: "client@example.test",
+      tipo_perfil: "cliente", estado: "activo", rol: null, sucursal: null,
+    });
+  };
+  const customer = await middleware(request("auto-card.role=owner; autoruta_session=test.access.token"));
+  assert.equal(new URL(customer.headers.get("location")).pathname, "/catalogo");
+});
+
+test("the Next auth route forwards only same-origin login and preserves the HttpOnly cookie", async (context) => {
+  const { NextRequest } = require("next/server");
+  const { POST } = require("../app/api/auth/[action]/route.ts");
+  const previousMode = process.env.NEXT_PUBLIC_USE_MOCKS;
+  const previousFetch = global.fetch;
+  process.env.NEXT_PUBLIC_USE_MOCKS = "false";
+  context.after(() => {
+    if (previousMode === undefined) delete process.env.NEXT_PUBLIC_USE_MOCKS;
+    else process.env.NEXT_PUBLIC_USE_MOCKS = previousMode;
+    global.fetch = previousFetch;
+  });
+  const origin = "https://web.example.test";
+  const body = JSON.stringify({ email: "ana@example.test", password: "example-password" });
+  const request = (requestOrigin) => new NextRequest(origin + "/api/auth/login", {
+    method: "POST", body, headers: { Origin: requestOrigin, "Content-Type": "application/json" },
+  });
+  const params = { params: Promise.resolve({ action: "login" }) };
+  global.fetch = () => { throw new Error("Cross-origin requests must not reach FastAPI"); };
+  assert.equal((await POST(request("https://other.example.test"), params)).status, 403);
+
+  const cookie = "autoruta_session=test.access.token; Path=/; HttpOnly; Secure; SameSite=lax";
+  global.fetch = async (url, init) => {
+    assert.equal(new URL(url).pathname, "/api/v1/auth/login");
+    assert.equal(init.headers.get("Origin"), origin);
+    assert.equal(init.body, body);
+    return Response.json({ user: { id_perfil: 1 } }, { headers: { "Set-Cookie": cookie } });
+  };
+  const result = await POST(request(origin), params);
+  assert.equal(result.status, 200);
+  assert.equal(result.headers.get("set-cookie"), cookie);
+  assert.equal(result.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await result.json(), { user: { id_perfil: 1 } });
+});
 
 test("catalog combines fuel, daily price and branch with inclusive limits", () => {
   const fleet = [
@@ -262,4 +339,388 @@ test("transfers require different branches and move the vehicle on arrival", (co
   assert.equal(vehicle.id_sucursal, 1);
   assert.equal(vehicle.estado, "disponible");
   assert.throws(() => completeTransfer(id), /invalidTransfer/);
+});
+
+test("real employee proxy preserves the session, rejects foreign changes and keeps demo local", async (context) => {
+  const { NextRequest } = require("next/server");
+  const { GET, PATCH } = require("../app/api/users/[[...segments]]/route.ts");
+  const previousMode = process.env.NEXT_PUBLIC_USE_MOCKS;
+  const previousFetch = global.fetch;
+  context.after(() => {
+    if (previousMode === undefined) delete process.env.NEXT_PUBLIC_USE_MOCKS;
+    else process.env.NEXT_PUBLIC_USE_MOCKS = previousMode;
+    global.fetch = previousFetch;
+  });
+  const origin = "https://web.example.test";
+  const request = new NextRequest(origin + "/api/users?q=Ana", {
+    headers: { Cookie: "autoruta_session=test.access.token; auto-card.role=owner", "X-Role": "owner" },
+  });
+  let calls = 0;
+  global.fetch = async (url, init) => {
+    calls += 1;
+    assert.equal(new URL(url).pathname + new URL(url).search, "/api/v1/users?q=Ana");
+    assert.equal(init.headers.get("Cookie"), "autoruta_session=test.access.token");
+    assert.equal(init.headers.get("X-Role"), null);
+    return Response.json([{ id_usuario: 9 }]);
+  };
+
+  process.env.NEXT_PUBLIC_USE_MOCKS = "true";
+  assert.equal((await GET(request, { params: Promise.resolve({}) })).status, 404);
+  assert.equal(calls, 0);
+  process.env.NEXT_PUBLIC_USE_MOCKS = "false";
+  assert.equal((await GET(request, { params: Promise.resolve({}) })).status, 200);
+  const foreign = new NextRequest(origin + "/api/users/9/status", {
+    method: "PATCH", body: JSON.stringify({ estado: "inactivo" }),
+    headers: { Origin: "https://foreign.example.test", "Content-Type": "application/json" },
+  });
+  assert.equal((await PATCH(foreign, { params: Promise.resolve({ segments: ["9", "status"] }) })).status, 403);
+  assert.equal(calls, 1);
+});
+
+test("registration forwards the form without creating a session and preserves conflicts", async (context) => {
+  const { NextRequest } = require("next/server");
+  const { POST } = require("../app/api/auth/[action]/route.ts");
+  const previousMode = process.env.NEXT_PUBLIC_USE_MOCKS;
+  const previousFetch = global.fetch;
+  context.after(() => {
+    if (previousMode === undefined) delete process.env.NEXT_PUBLIC_USE_MOCKS;
+    else process.env.NEXT_PUBLIC_USE_MOCKS = previousMode;
+    global.fetch = previousFetch;
+  });
+  process.env.NEXT_PUBLIC_USE_MOCKS = "false";
+  const origin = "https://web.example.test";
+  const body = JSON.stringify({ nombre: "Cliente", email: "client@example.test", tipo_cliente: "local" });
+  const submit = () => POST(new NextRequest(origin + "/api/auth/register", {
+    method: "POST", body,
+    headers: { Origin: origin, "Content-Type": "application/json", Cookie: "autoruta_session=test.access.token" },
+  }), { params: Promise.resolve({ action: "register" }) });
+  global.fetch = async (url, init) => {
+    assert.equal(new URL(url).pathname, "/api/v1/auth/register");
+    assert.equal(init.body, body);
+    assert.equal(init.headers.get("Cookie"), null);
+    return Response.json({ message: "Revisa tu correo." }, {
+      status: 201, headers: { "Set-Cookie": "autoruta_session=unexpected" },
+    });
+  };
+  const response = await submit();
+  assert.equal(response.status, 201);
+  assert.equal(response.headers.get("Set-Cookie"), null);
+  global.fetch = async () => Response.json({ detail: "La cuenta ya está registrada." }, { status: 409 });
+  const conflict = await submit();
+  assert.equal(conflict.status, 409);
+  assert.deepEqual(await conflict.json(), { detail: "La cuenta ya está registrada." });
+});
+
+test("employee services validate real response and surface authorization errors", async (context) => {
+  const { createManagedUser, listManagedUsers, updateEmployeeStatus } = require("../app/services/auth.service.ts");
+  const previousFetch = global.fetch;
+  context.after(() => { global.fetch = previousFetch; });
+  const employee = {
+    id_usuario: 8, usuario: "ana", nombre: "Ana", email: "ana@example.test",
+    rol: "Vendedor", sucursal: "Centro", id_rol: 3, id_sucursal: 5, estado: "activo",
+  };
+  global.fetch = async (url, init) => {
+    assert.equal(init.credentials, "include");
+    if (url.startsWith("/api/users?")) {
+      assert.equal(new URL(url, "https://web.example.test").searchParams.get("q"), "Ana");
+      return Response.json([employee]);
+    }
+    if (init.method === "POST") {
+      assert.deepEqual(JSON.parse(init.body), {
+        usuario: "ana", nombre: "Ana", email: "ana@example.test", id_rol: 3, id_sucursal: 5,
+      });
+      return Response.json(employee, { status: 201 });
+    }
+    assert.equal(url, "/api/users/8/status");
+    assert.deepEqual(JSON.parse(init.body), { estado: "inactivo" });
+    return Response.json({ detail: "No tienes permiso para esta operación." }, { status: 403 });
+  };
+  assert.deepEqual(await listManagedUsers("Ana"), [employee]);
+  assert.deepEqual(await createManagedUser({
+    usuario: "ana", nombre: "Ana", email: "ana@example.test", id_rol: 3, id_sucursal: 5,
+  }), employee);
+  await assert.rejects(updateEmployeeStatus(8, "inactivo"), {
+    name: "AuthApiError", message: "No tienes permiso para esta operación.", status: 403,
+  });
+  global.fetch = async () => Response.json([{ id_usuario: 8 }]);
+  await assert.rejects(listManagedUsers(), { name: "AuthApiError", status: 502 });
+});
+
+test("only administrators see employee operation permissions", () => {
+  for (const action of ["read", "create", "edit", "assign", "status"]) {
+    assert.equal(canAccess("owner", "employees", action), true);
+    for (const role of ["billing", "counter", "handover", "maintenance", "customer"]) {
+      assert.equal(canAccess(role, "employees", action), false);
+    }
+  }
+  assert.equal(canAccess("owner", "employees", "delete"), false);
+});
+
+test("recovery proxies proof without forwarding a session or accepting a foreign origin", async (context) => {
+  const { NextRequest } = require("next/server");
+  const { POST } = require("../app/api/auth/[action]/route.ts");
+  const previousMode = process.env.NEXT_PUBLIC_USE_MOCKS;
+  const previousFetch = global.fetch;
+  context.after(() => {
+    if (previousMode === undefined) delete process.env.NEXT_PUBLIC_USE_MOCKS;
+    else process.env.NEXT_PUBLIC_USE_MOCKS = previousMode;
+    global.fetch = previousFetch;
+  });
+  process.env.NEXT_PUBLIC_USE_MOCKS = "false";
+  const origin = "https://web.example.test";
+  const action = "reset-password";
+  const params = { params: Promise.resolve({ action }) };
+  const body = JSON.stringify({ token_hash: "test-recovery-proof", password: "example-new-password" });
+  const request = (requestOrigin) => new NextRequest(origin + "/api/auth/" + action, {
+    method: "POST", body, headers: {
+      Origin: requestOrigin, "Content-Type": "application/json", Cookie: "autoruta_session=test.access.token",
+    },
+  });
+  let calls = 0;
+  global.fetch = async (url, init) => {
+    calls += 1;
+    assert.equal(new URL(url).pathname, "/api/v1/auth/reset-password");
+    assert.equal(init.headers.get("Cookie"), null);
+    assert.equal(init.body, body);
+    return Response.json({ detail: "El enlace venció." }, { status: 401 });
+  };
+  assert.equal((await POST(request("https://foreign.test"), params)).status, 403);
+  const response = await POST(request(origin), params);
+  assert.equal(response.status, 401);
+  assert.equal(response.headers.get("Set-Cookie"), null);
+  assert.equal(calls, 1);
+});
+
+test("activity forwards an opaque session handle and preserves the empty response", async (context) => {
+  const { NextRequest } = require("next/server");
+  const { POST } = require("../app/api/auth/[action]/route.ts");
+  const previousMode = process.env.NEXT_PUBLIC_USE_MOCKS;
+  const previousFetch = global.fetch;
+  context.after(() => {
+    if (previousMode === undefined) delete process.env.NEXT_PUBLIC_USE_MOCKS;
+    else process.env.NEXT_PUBLIC_USE_MOCKS = previousMode;
+    global.fetch = previousFetch;
+  });
+  process.env.NEXT_PUBLIC_USE_MOCKS = "false";
+  const origin = "https://web.example.test";
+  const cookie = "autoruta_session=s1_" + "a".repeat(43);
+  global.fetch = async (url, init) => {
+    assert.equal(new URL(url).pathname, "/api/v1/auth/activity");
+    assert.equal(init.headers.get("Cookie"), cookie);
+    return new Response(null, { status: 204 });
+  };
+  const response = await POST(new NextRequest(origin + "/api/auth/activity", {
+    method: "POST", headers: { Origin: origin, Cookie: cookie },
+  }), { params: Promise.resolve({ action: "activity" }) });
+  assert.equal(response.status, 204);
+  assert.equal(await response.text(), "");
+});
+
+test("audit is demo-isolated and forwards server-side query filters in real mode", async (context) => {
+  const { NextRequest } = require("next/server");
+  const { GET } = require("../app/api/audit-events/route.ts");
+  const previousMode = process.env.NEXT_PUBLIC_USE_MOCKS;
+  const previousFetch = global.fetch;
+  context.after(() => {
+    if (previousMode === undefined) delete process.env.NEXT_PUBLIC_USE_MOCKS;
+    else process.env.NEXT_PUBLIC_USE_MOCKS = previousMode;
+    global.fetch = previousFetch;
+  });
+  const path = "/audit-events?module=employees&result=success";
+  const request = new NextRequest("https://web.example.test/api" + path);
+  let calls = 0;
+  global.fetch = async (url) => {
+    calls += 1;
+    const target = new URL(url);
+    assert.equal(target.pathname + target.search, "/api/v1" + path);
+    return Response.json({ detail: "No tienes permiso." }, { status: 403 });
+  };
+  process.env.NEXT_PUBLIC_USE_MOCKS = "true";
+  assert.equal((await GET(request)).status, 404);
+  assert.equal(calls, 0);
+  process.env.NEXT_PUBLIC_USE_MOCKS = "false";
+  assert.equal((await GET(request)).status, 403);
+  assert.equal(calls, 1);
+});
+
+test("configuration proxy keeps demo isolated and only forwards supported same-origin changes", async (context) => {
+  const { NextRequest } = require("next/server");
+  const { GET, PUT, DELETE } = require("../app/api/configuration/[...segments]/route.ts");
+  const previousMode = process.env.NEXT_PUBLIC_USE_MOCKS;
+  const previousFetch = global.fetch;
+  context.after(() => {
+    if (previousMode === undefined) delete process.env.NEXT_PUBLIC_USE_MOCKS;
+    else process.env.NEXT_PUBLIC_USE_MOCKS = previousMode;
+    global.fetch = previousFetch;
+  });
+  const origin = "https://web.example.test";
+  const token = "s1_" + "a".repeat(43);
+  const route = (segments) => ({ params: Promise.resolve({ segments }) });
+  const header = { Cookie: "autoruta_session=" + token + "; auto-card.role=owner", "X-Role": "owner" };
+  const payload = { revision: [9], horarios: [{ dia_semana: 2, cerrado: true }] };
+  const put = (requestOrigin) => new NextRequest(origin + "/api/configuration/branches/2/schedules", {
+    method: "PUT", body: JSON.stringify(payload),
+    headers: { ...header, Origin: requestOrigin, "Content-Type": "application/json" },
+  });
+
+  const calls = [];
+  global.fetch = async (url, init) => {
+    const path = new URL(url).pathname;
+    calls.push([path, init.method]);
+    assert.equal(init.headers.get("Cookie"), "autoruta_session=" + token);
+    assert.equal(init.headers.get("X-Role"), null);
+    if (init.method === "DELETE") return new Response(null, { status: 204 });
+    assert.deepEqual(JSON.parse(init.body), payload);
+    return Response.json({ revision: [11], horarios: [] });
+  };
+  process.env.NEXT_PUBLIC_USE_MOCKS = "true";
+  assert.equal((await GET(new NextRequest(origin + "/api/configuration/branches"), route(["branches"]))).status, 404);
+  process.env.NEXT_PUBLIC_USE_MOCKS = "false";
+  const target = route(["branches", "2", "schedules"]);
+  assert.equal((await PUT(put("https://foreign.test"), target)).status, 403);
+  assert.equal((await PUT(put(origin), target)).status, 200);
+  const del = (path) => new NextRequest(origin + "/api/configuration/" + path, {
+    method: "DELETE", headers: { ...header, Origin: origin },
+  });
+  assert.equal((await DELETE(del("categories/5"), route(["categories", "5"]))).status, 404);
+  assert.equal((await DELETE(del("branches/2/phones/7"), route(["branches", "2", "phones", "7"]))).status, 204);
+  assert.deepEqual(calls, [
+    ["/api/v1/branches/2/schedules", "PUT"], ["/api/v1/branches/2/phones/7", "DELETE"],
+  ]);
+});
+
+test("real schedules submit the full visible set and keep other intervals on update", async (context) => {
+  const { loadConfiguration, saveRemoteConfiguration } = require("../app/services/remote-configuration.service.ts");
+  const previousFetch = global.fetch;
+  context.after(() => { global.fetch = previousFetch; });
+  const branch = { id_sucursal: 2, nombre: "Centro", direccion: "Prueba", horario_atencion: null, telefonos: [], horarios: [
+    { id_horario: 7, id_sucursal: 2, dia_semana: 1, hora_apertura: "08:00", hora_cierre: "12:00", cerrado: false },
+    { id_horario: 9, id_sucursal: 2, dia_semana: 2, hora_apertura: "08:00", hora_cierre: "18:00", cerrado: false },
+  ] };
+  global.fetch = async (url) => {
+    assert.match(url, /^\/api\/configuration\/branches\?/);
+    return Response.json([branch]);
+  };
+  const source = await loadConfiguration("hours");
+  await assert.rejects(saveRemoteConfiguration("hours", source, {
+    id_sucursal: 2, dia_semana: 1, hora_apertura: "14:00", hora_cierre: "18:00",
+  }), { message: "Solo se admite un horario por día." });
+  global.fetch = async (url, init) => {
+    assert.equal(url, "/api/configuration/branches/2/schedules");
+    assert.equal(init.method, "PUT");
+    assert.deepEqual(JSON.parse(init.body), {
+      revision: [7, 9], horarios: [
+        { dia_semana: 1, hora_apertura: "08:00", hora_cierre: "12:00", cerrado: false },
+        { dia_semana: 2, hora_apertura: null, hora_cierre: null, cerrado: true },
+      ],
+    });
+    return Response.json({ detail: "Los horarios cambiaron." }, { status: 409 });
+  };
+  await assert.rejects(saveRemoteConfiguration("hours", source, { id_sucursal: 2, dia_semana: 2, cerrado: true }, 9), { status: 409 });
+});
+
+test("configuration errors never fall back to the demo or confirm writes", async (context) => {
+  const { loadConfiguration, saveRemoteConfiguration } = require("../app/services/remote-configuration.service.ts");
+  const previousFetch = global.fetch;
+  context.after(() => { global.fetch = previousFetch; });
+  global.fetch = async () => Response.json({ detail: "Servicio pendiente." }, { status: 503 });
+  await assert.rejects(loadConfiguration("categories"), { status: 503, message: "Servicio pendiente." });
+  await assert.rejects(saveRemoteConfiguration("categories", { rows: [], branches: [] },
+    { nombre: "Prueba", experiencia_minima_anos: 2 }), { status: 503 });
+});
+
+test("fleet proxy separates public reads from authenticated writes and validates origins", async (context) => {
+  const { NextRequest } = require("next/server");
+  const { GET, PATCH } = require("../app/api/fleet/[...segments]/route.ts");
+  const previousMode = process.env.NEXT_PUBLIC_USE_MOCKS;
+  const previousFetch = global.fetch;
+  context.after(() => {
+    if (previousMode === undefined) delete process.env.NEXT_PUBLIC_USE_MOCKS;
+    else process.env.NEXT_PUBLIC_USE_MOCKS = previousMode;
+    global.fetch = previousFetch;
+  });
+  process.env.NEXT_PUBLIC_USE_MOCKS = "false";
+  const origin = "https://web.example.test";
+  const cookie = "autoruta_session=test.access.token; auto-card.role=owner";
+  const params = (segments) => ({ params: Promise.resolve({ segments }) });
+  const calls = [];
+  global.fetch = async (url, init) => {
+    const path = new URL(url).pathname;
+    calls.push(path);
+    if (path.includes("/catalog/")) {
+      assert.equal(init.headers.get("Cookie"), null);
+      return Response.json([]);
+    }
+    assert.equal(init.headers.get("Cookie"), "autoruta_session=test.access.token");
+    assert.deepEqual(JSON.parse(init.body), { kilometraje_actual: 5 });
+    return Response.json({ detail: "Pendiente." }, { status: 503 });
+  };
+  const read = new NextRequest(origin + "/api/fleet/catalog/vehicles?id_sucursal=2", { headers: { Cookie: cookie } });
+  assert.equal((await GET(read, params(["catalog", "vehicles"]))).status, 200);
+  const change = (requestOrigin) => new NextRequest(origin + "/api/fleet/vehicles/3", {
+    method: "PATCH", body: JSON.stringify({ kilometraje_actual: 5 }),
+    headers: { Cookie: cookie, Origin: requestOrigin, "Content-Type": "application/json" },
+  });
+  assert.equal((await PATCH(change("https://foreign.test"), params(["vehicles", "3"]))).status, 403);
+  assert.equal((await PATCH(change(origin), params(["vehicles", "3"]))).status, 503);
+  assert.deepEqual(calls, ["/api/v1/catalog/vehicles", "/api/v1/vehicles/3"]);
+});
+
+test("fleet upload forwards the original multipart boundary and caps streamed bytes", async (context) => {
+  const { NextRequest } = require("next/server");
+  const { POST } = require("../app/api/fleet/[...segments]/route.ts");
+  const previousMode = process.env.NEXT_PUBLIC_USE_MOCKS;
+  const previousFetch = global.fetch;
+  context.after(() => {
+    if (previousMode === undefined) delete process.env.NEXT_PUBLIC_USE_MOCKS;
+    else process.env.NEXT_PUBLIC_USE_MOCKS = previousMode;
+    global.fetch = previousFetch;
+  });
+  process.env.NEXT_PUBLIC_USE_MOCKS = "false";
+  const origin = "https://web.example.test";
+  const url = origin + "/api/fleet/vehicles/id/3/image";
+  const params = { params: Promise.resolve({ segments: ["vehicles", "id", "3", "image"] }) };
+  const contentType = "multipart/form-data; boundary=MixedCaseBoundary";
+  let calls = 0;
+  global.fetch = async (_url, init) => {
+    calls += 1;
+    assert.equal(init.headers.get("Content-Type"), contentType);
+    assert.equal(await init.body.text(), "--MixedCaseBoundary--");
+    return Response.json({});
+  };
+  const request = (body) => new NextRequest(url, {
+    method: "POST", body, duplex: "half", headers: { Origin: origin, "Content-Type": contentType },
+  });
+  assert.equal((await POST(request("--MixedCaseBoundary--"), params)).status, 200);
+  const stream = new ReadableStream({
+    start(controller) {
+      for (let i = 0; i < 6; i += 1) controller.enqueue(new Uint8Array(1024 * 1024));
+      controller.close();
+    },
+  });
+  assert.equal((await POST(request(stream), params)).status, 413);
+  assert.equal(calls, 1);
+});
+
+test("the public fleet service preserves failures and does not synthesize availability", async (context) => {
+  const { getPublicVehicles, getPublicVehicle } = require("../app/services/vehicle.service.ts");
+  const previousFetch = global.fetch;
+  context.after(() => { global.fetch = previousFetch; });
+  const row = {
+    id_vehiculo: 1, placa: "AB12", anio: 2021, color: null, id_modelo: 2, id_categoria: 3, id_sucursal: 8,
+    imagen_url: null, tarifa_dia: 20, tarifa_semana: 100, tarifa_mes: 400, tipo_combustible: "gasolina",
+    transmision: "manual", marca: "Marca", modelo: "Modelo", categoria: "Cat", sucursal: "Centro",
+    disponibilidad_verificada: false,
+  };
+  global.fetch = async (url) => {
+    assert.match(url, /id_sucursal=8/);
+    return Response.json([row]);
+  };
+  const results = await getPublicVehicles(new URLSearchParams({ id_sucursal: "8" }));
+  assert.equal(results[0].disponibilidad_verificada, false);
+  assert.equal(Object.hasOwn(results[0], "estado"), false);
+  global.fetch = async () => Response.json({ detail: "Servicio pendiente." }, { status: 503 });
+  await assert.rejects(getPublicVehicle("AB12"), { status: 503 });
+  global.fetch = async () => Response.json({ detail: "No existe." }, { status: 404 });
+  assert.equal(await getPublicVehicle("AB12"), undefined);
 });

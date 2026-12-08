@@ -95,7 +95,7 @@ export function BookingRecord({ reservation, dates, refresh, staffRole }: {
         const plate = action === "Reemplazar vehículo" ? String(data.get("replacement") ?? "") : reservation.placa;
         const vehicle = plate ? await getVehicleByPlate(plate) : undefined;
         const current = reservation.placa ? await getVehicleByPlate(reservation.placa) : undefined;
-        if (!vehicle || vehicle.tarifa_dia <= 0 || vehicle.id_categoria !== current?.id_categoria) throw new Error("unavailable");
+        if (!vehicle || vehicle.tarifa_dia <= 0 || vehicle.id_categoria !== current?.id_categoria || vehicle.monto_garantia === undefined) throw new Error("unavailable");
         const season = findSeasonForDate(changes.pickup);
         const quote = quoteRental({ ...changes, day: vehicle.tarifa_dia, week: vehicle.tarifa_semana, month: vehicle.tarifa_mes,
           extras: Math.max(0, reservation.costo_total - reservation.precio_aplicado), guarantee: vehicle.monto_garantia,

@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useCallback } from "react";
 import { fuelLabels, transmissionLabels } from "../../app/models/demo";
-import { getVehicleByPlate } from "../../app/services/catalog.service";
+import { getVehicleByPlate, USE_MOCKS } from "../../app/services/catalog.service";
 import { formatMoney } from "../../lib/format";
 import { usePreferences } from "../layout/preferences";
 import { ResourceState } from "../ui/resource-state";
@@ -27,7 +27,7 @@ export function VehicleDetails({ plate }: { plate: string }) {
           : <span className="vehicle-photo-placeholder">{t("Sin foto")}</span>}
       </section>
       <section className="panel-card">
-        <span className="status">{t(vehicle.estado)}</span>
+        {vehicle.estado && <span className="status">{t(vehicle.estado)}</span>}
         <h1>{title}</h1>
         <p>{vehicle.anio} · {t(vehicle.category.nombre)} · {vehicle.branch.nombre}</p>
         <dl className="breakdown">
@@ -36,11 +36,12 @@ export function VehicleDetails({ plate }: { plate: string }) {
           {vehicle.tarifa_dia > 0 && <><dt>{t("Por día")}</dt><dd>{formatMoney(vehicle.tarifa_dia)}</dd>
             {vehicle.tarifa_semana > 0 && <><dt>{t("Por semana")}</dt><dd>{formatMoney(vehicle.tarifa_semana)}</dd></>}
             {vehicle.tarifa_mes > 0 && <><dt>{t("Por mes")}</dt><dd>{formatMoney(vehicle.tarifa_mes)}</dd></>}</>}
-          <dt>{t("Garantía")}</dt><dd>{formatMoney(vehicle.monto_garantia)}</dd>
+          {vehicle.monto_garantia !== undefined && <><dt>{t("Garantía")}</dt><dd>{formatMoney(vehicle.monto_garantia)}</dd></>}
         </dl>
-        <h2>{t("Accesorios")}</h2><p>{vehicle.accessories.length ? vehicle.accessories.map(t).join(", ") : t("Sin accesorios registrados")}</p>
-        <h2>{t("Seguros")}</h2><p>{vehicle.seguro.length ? vehicle.seguro.map((item) => `${item.tipo_seguro} · ${item.aseguradora}`).join(", ") : t("Sin seguro registrado")}</p>
-        {vehicle.estado === "disponible" && vehicle.tarifa_dia > 0 ? <Link className="button" href={reserve}>{t("Reservar")}</Link> : <p className="notice">{t("No disponible")}</p>}
+        {vehicle.accessories && <><h2>{t("Accesorios")}</h2><p>{vehicle.accessories.length ? vehicle.accessories.map(t).join(", ") : t("Sin accesorios registrados")}</p></>}
+        {vehicle.seguro && <><h2>{t("Seguros")}</h2><p>{vehicle.seguro.length ? vehicle.seguro.map((item) => `${item.tipo_seguro} · ${item.aseguradora}`).join(", ") : t("Sin seguro registrado")}</p></>}
+        {!USE_MOCKS ? <p className="notice">{t("Disponibilidad por fechas pendiente de verificación.")}</p>
+          : vehicle.estado === "disponible" && vehicle.tarifa_dia > 0 ? <Link className="button" href={reserve}>{t("Reservar")}</Link> : <p className="notice">{t("No disponible")}</p>}
       </section>
     </div>
   </main>;

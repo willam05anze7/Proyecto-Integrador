@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState, type FormEvent } from "react";
-import { getDemoFleet } from "../../app/services/catalog.service";
+import { getDemoFleet, USE_MOCKS } from "../../app/services/catalog.service";
 import { getConfiguration } from "../../app/services/configuration.service";
 import { completeTransfer, createTransfer, getTransfers } from "../../app/services/transfer.service";
 import { canAccess, type Role } from "../../lib/permissions";
@@ -9,21 +9,29 @@ import { formatDateTime, readLocalDateTime } from "../../lib/format";
 import { usePreferences } from "../layout/preferences";
 import { ResourceState } from "../ui/resource-state";
 import { useResource } from "../ui/use-resource";
+import { fleetPages, fleetRequest, getRemoteFleetOptions, getVehicles } from "../../app/services/vehicle.service";
+import { AuthApiError } from "../../app/services/auth.service";
+import type { Traslado } from "../../app/models/schema";
 
 export function Transfers({ role, userId }: { role: Role; userId: number }) {
   const { t, error } = usePreferences();
-  const load = useCallback(async () => ({
+  const load = useCallback(async () => USE_MOCKS ? ({
     transfers: getTransfers(), vehicles: getDemoFleet(), branches: getConfiguration("branches"),
+  }) : ({
+    transfers: await fleetPages<Traslado>("/transfers"), vehicles: await getVehicles(),
+    branches: (await getRemoteFleetOptions()).branches,
   }), []);
   const resource = useResource(load);
   const [message, setMessage] = useState("");
   const [failed, setFailed] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [busy, setBusy] = useState(false);
   const manages = canAccess(role, "fleet", "transfer");
 
-  function save(action: () => void, form?: HTMLFormElement, done?: () => void) {
+  async function save(action: () => unknown, form?: HTMLFormElement, done?: () => void) {
+    setBusy(true);
     try {
-      action();
+      await action();
       form?.reset();
       setFailed(false);
       setMessage(t("Datos guardados."));
@@ -31,21 +39,22 @@ export function Transfers({ role, userId }: { role: Role; userId: number }) {
       done?.();
     } catch (reason) {
       setFailed(true);
-      setMessage(error(reason));
-    }
+      setMessage(reason instanceof AuthApiError ? t(reason.message) : error(reason));
+    } finally { setBusy(false); }
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
-    save(() => createTransfer({
+    const input = {
       id_vehiculo: Number(data.get("vehicle")),
       id_sucursal_origen: Number(data.get("origin")),
       id_sucursal_destino: Number(data.get("destination")),
-      id_usuario: userId,
       fecha_salida: String(data.get("departure")),
-    }), form, () => setAdding(false));
+    };
+    void save(() => USE_MOCKS ? createTransfer({ ...input, id_usuario: userId })
+      : fleetRequest("/transfers", "POST", { ...input, fecha_salida: `${input.fecha_salida}:00-04:00` }), form, () => setAdding(false));
   }
 
   if (!resource.value || resource.failed) return <ResourceState {...resource} />;
@@ -77,7 +86,7 @@ export function Transfers({ role, userId }: { role: Role; userId: number }) {
         </select></label>
         <label>{t("Salida")}<input name="departure" type="datetime-local" required /></label>
       </div>
-      <button className="button" type="submit">{t("Registrar traslado")}</button>
+      <button className="button" type="submit" disabled={busy}>{t("Registrar traslado")}</button>
     </form>}
 
     {transfers.length ? <div className="transfer-list">{transfers.map((transfer) => <article className="transfer-row" key={transfer.id_traslado}>
@@ -89,7 +98,8 @@ export function Transfers({ role, userId }: { role: Role; userId: number }) {
       <div className="transfer-side">
         <span className="status-pill" data-state={transfer.estado}>{t(transfer.estado)}</span>
         {manages && transfer.estado === "en_traslado" && <button className="button secondary" type="button"
-          onClick={() => save(() => completeTransfer(transfer.id_traslado))}>{t("Registrar llegada")}</button>}
+          disabled={busy} onClick={() => void save(() => USE_MOCKS ? completeTransfer(transfer.id_traslado)
+            : fleetRequest(`/transfers/${transfer.id_traslado}/complete`, "POST"))}>{t("Registrar llegada")}</button>}
       </div>
     </article>)}</div> : <p className="empty-state">{t("Sin traslados registrados.")}</p>}
 

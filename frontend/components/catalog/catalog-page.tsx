@@ -2,7 +2,7 @@
 
 import { useCallback } from "react";
 import { useSearchParams } from "next/navigation";
-import { getVehicles } from "../../app/services/catalog.service";
+import { getVehicles, USE_MOCKS } from "../../app/services/catalog.service";
 import { isVehicleAvailable } from "../../app/services/rental.service";
 import { validateDates } from "../../lib/validations";
 import { filterCatalog, invalidPriceRange, readSearch } from "../../lib/catalog-filters";
@@ -21,7 +21,14 @@ export function CatalogPage() {
     : (search.pickup || search.dropoff) && validateDates(search.pickup, search.dropoff);
   const load = useCallback(async () => {
     const selection = readSearch(new URLSearchParams(key));
-    const matches = filterCatalog(await getVehicles(), selection);
+    if (invalidPriceRange(selection.minPrice, selection.maxPrice)) return [];
+    const filters = new URLSearchParams();
+    for (const [key, value] of Object.entries({
+      id_sucursal: selection.branch, id_categoria: selection.category, tipo_combustible: selection.fuel,
+      min_price: selection.minPrice, max_price: selection.maxPrice,
+    })) if (value) filters.set(key, value);
+    const matches = filterCatalog(await getVehicles(filters), selection);
+    if (!USE_MOCKS) return matches;
     if (!selection.pickup || !selection.dropoff || validateDates(selection.pickup, selection.dropoff)) return matches;
     const available = await Promise.all(matches.map((vehicle) => vehicle.estado === "disponible" && isVehicleAvailable(vehicle.id_vehiculo, selection)));
     return matches.filter((_, index) => available[index]);
@@ -32,6 +39,7 @@ export function CatalogPage() {
     <h1>{t("Catálogo")}</h1>
     <section className="panel-card"><SearchForm initial={search} key={key} variant="catalog" /></section>
     {invalid && <p role="alert" className="error">{error(new Error(invalid))}</p>}
+    {!USE_MOCKS && (search.pickup || search.dropoff) && <p className="notice">{t("Disponibilidad por fechas pendiente de verificación.")}</p>}
     {!resource.value || resource.failed ? <ResourceState {...resource} /> : (
       resource.value.length ? <div className="vehicle-grid">{resource.value.map((vehicle) => <VehicleCard key={vehicle.placa} vehicle={vehicle} />)}</div>
         : !invalid && <p className="notice" role="status">{t("No hay vehículos para esta búsqueda.")}</p>

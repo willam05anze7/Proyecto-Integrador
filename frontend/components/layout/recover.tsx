@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { USE_MOCKS } from "../../app/services/catalog.service";
 import { requestPasswordRecovery } from "../../app/services/session.service";
+import { AuthApiError } from "../../app/services/auth.service";
 import { usePreferences } from "./preferences";
 
 export function RecoverForm() {
@@ -24,7 +25,7 @@ export function RecoverForm() {
       setSent(true);
     } catch (reason) {
       setFailed(true);
-      setMessage(error(reason));
+      setMessage(reason instanceof AuthApiError ? t(reason.message) : error(reason));
     } finally {
       setBusy(false);
     }
@@ -34,13 +35,14 @@ export function RecoverForm() {
     <section className="auth-art" aria-hidden="true" />
     <div className="panel-card auth-card login-card">
       <h1>{t("Recuperación de contraseña")}</h1>
-      <p className="muted">{t("Ingresa tu usuario o correo y te enviaremos las instrucciones.")}</p>
       {sent ? <div className="stack">
-        <p className="status" role="status">{t("Enlace enviado. Revisa tu correo.")}</p>
+        <p className="status" role="status">{t(USE_MOCKS ? "Enlace enviado. Revisa tu correo." : "Si el correo tiene una cuenta, recibirá las instrucciones.")}</p>
         {USE_MOCKS && <p className="notice">{t("En modo demostración no se envía un correo real.")}</p>}
         <Link href="/login">{t("Volver a iniciar sesión")}</Link>
       </div> : <form onSubmit={(event) => void submit(event)} className="stack">
-        <label>{t("Correo o usuario")}<input name="identifier" autoComplete="username" required maxLength={128} /></label>
+        <label>{t(USE_MOCKS ? "Correo o usuario" : "Correo electrónico")}
+          <input name="identifier" type={USE_MOCKS ? "text" : "email"} autoComplete="username" required maxLength={254} />
+        </label>
         {message && <p className={failed ? "error" : "status"} role={failed ? "alert" : "status"}>{message}</p>}
         <button className="button login-submit" disabled={busy}>{t("Enviar enlace")}</button>
         <Link href="/login">{t("Volver a iniciar sesión")}</Link>

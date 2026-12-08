@@ -45,7 +45,7 @@ export function Booking({ clientId, plate, channel, onSaved }: { clientId?: numb
   if (!plate) return <main className="container page"><Link className="button" href="/catalogo">{t("Elige un vehículo")}</Link></main>;
   if (!resource.value || resource.failed) return <main className="container page"><ResourceState {...resource} /></main>;
   const { vehicle, extras, client } = resource.value;
-  if (!vehicle || vehicle.tarifa_dia <= 0 || vehicle.estado !== "disponible") return <main className="container page"><h1>{t("No disponible")}</h1><Link href="/catalogo">{t("Volver")}</Link></main>;
+  if (!vehicle || vehicle.tarifa_dia <= 0 || vehicle.estado !== "disponible" || vehicle.monto_garantia === undefined) return <main className="container page"><h1>{t("No disponible")}</h1><Link href="/catalogo">{t("Volver")}</Link></main>;
 
   const birth = enteredBirth || client?.fecha_nacimiento || "";
   const extraTotal = extras.reduce((total, item) => total + item.costo_unitario * (selected[item.id_extra] ?? 0), 0);

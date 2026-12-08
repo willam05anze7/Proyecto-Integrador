@@ -1,0 +1,48 @@
+from app.core.security import EMPLOYEE_ROLE_KEYS, normalize_role
+from app.models.user import UserProfile
+
+
+PERMISSIONS = {
+    ("audit", "read"): ("empleado", "owner"),
+    ("branches", "read"): ("empleado", "owner"),
+    ("branches", "edit"): ("empleado", "owner"),
+    ("categories", "read"): ("empleado", "owner"),
+    ("categories", "edit"): ("empleado", "owner"),
+    ("employees", "read"): ("empleado", "owner"),
+    ("employees", "create"): ("empleado", "owner"),
+    ("employees", "edit"): ("empleado", "owner"),
+    ("employees", "assign"): ("empleado", "owner"),
+    ("employees", "status"): ("empleado", "owner"),
+    ("fleet", "legacy_admin"): ("empleado", "owner"),
+    ("fleet", "manage"): ("empleado", "owner"),
+    ("fleet", "history"): ("empleado", "owner"),
+    ("fleet", "documents"): ("empleado", "owner"),
+    ("fleet", "transfer"): ("empleado", "owner"),
+}
+
+
+def profile_role(profile: UserProfile) -> str | None:
+    if profile.tipo_perfil == "cliente":
+        return "customer" if profile.rol is None else None
+    return EMPLOYEE_ROLE_KEYS.get(normalize_role(profile.rol or ""))
+
+
+def allows(profile: UserProfile, module: str, action: str) -> bool:
+    role = profile_role(profile)
+    if (module, action) == ("fleet", "read"):
+        return profile.tipo_perfil == "empleado" and profile.estado.strip().casefold() == "activo" and role in {
+            "owner", "counter", "maintenance", "handover",
+        }
+    return (
+        role is not None
+        and profile.estado.strip().casefold() == "activo"
+        and PERMISSIONS.get((module, action)) == (profile.tipo_perfil, role)
+    )
+
+
+def owns_resource(profile: UserProfile, kind: str, owner_id: int) -> bool:
+    return profile.tipo_perfil == kind and profile.id_perfil == owner_id
+
+
+def belongs_to_branch(profile: UserProfile, branch_id: int) -> bool:
+    return profile.tipo_perfil == "empleado" and profile.id_sucursal == branch_id

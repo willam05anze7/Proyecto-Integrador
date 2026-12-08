@@ -5,84 +5,44 @@ from app.repositories.user_repository import UserRelationNotFoundError
 
 
 class UserManagementRepository:
+    COLUMNS = (
+        "id_usuario,nombre,usuario,email,estado,id_rol,id_sucursal,"
+        "rol!usuario_id_rol_fkey(nombre),sucursal!usuario_id_sucursal_fkey(nombre)"
+    )
+
     def __init__(self, client: Client) -> None:
         self.client = client
 
     def list_roles(self) -> list[CatalogOption]:
         result = self.client.table("rol").select("id_rol,nombre").order("nombre").execute()
-        return [
-            CatalogOption(id=int(row["id_rol"]), nombre=str(row["nombre"]))
-            for row in result.data or []
-        ]
+        return [CatalogOption(row["id_rol"], row["nombre"]) for row in result.data]
 
     def list_branches(self) -> list[CatalogOption]:
-        result = (
-            self.client.table("sucursal")
-            .select("id_sucursal,nombre")
-            .order("nombre")
-            .execute()
-        )
-        return [
-            CatalogOption(id=int(row["id_sucursal"]), nombre=str(row["nombre"]))
-            for row in result.data or []
-        ]
+        result = self.client.table("sucursal").select("id_sucursal,nombre").order("nombre").execute()
+        return [CatalogOption(row["id_sucursal"], row["nombre"]) for row in result.data]
 
-    def list_users(self) -> list[ManagedUser]:
-        result = (
-            self.client.table("usuario")
-            .select("id_usuario,nombre,usuario,id_rol,id_sucursal")
-            .order("nombre")
-            .execute()
-        )
-        rows = result.data or []
-        roles = {option.id: option.nombre for option in self.list_roles()}
-        branches = {option.id: option.nombre for option in self.list_branches()}
-        users: list[ManagedUser] = []
+    def list_users(self, search: str, offset: int, limit: int) -> list[ManagedUser]:
+        query = self.client.table("usuario").select(self.COLUMNS)
+        if search:
+            # The HTTP contract restricts filter punctuation. Escape SQL LIKE wildcards.
+            pattern = "%" + search.replace("_", r"\_") + "%"
+            query = query.or_(f'nombre.ilike."{pattern}",usuario.ilike."{pattern}",email.ilike."{pattern}"')
+        result = query.order("nombre").order("id_usuario").range(offset, offset + limit - 1).execute()
+        return [self._map(row) for row in result.data]
 
-        for row in rows:
-            role_id = int(row["id_rol"])
-            branch_id = int(row["id_sucursal"])
-            if role_id not in roles:
-                raise UserRelationNotFoundError(f"No existe el rol con id_rol={role_id}.")
-            if branch_id not in branches:
-                raise UserRelationNotFoundError(
-                    f"No existe la sucursal con id_sucursal={branch_id}."
-                )
-            users.append(
-                ManagedUser(
-                    id_usuario=int(row["id_usuario"]),
-                    nombre=str(row["nombre"]),
-                    usuario=str(row["usuario"]),
-                    rol=roles[role_id],
-                    sucursal=branches[branch_id],
-                )
-            )
-        return users
+    def get_user(self, user_id: int) -> ManagedUser | None:
+        result = self.client.table("usuario").select(self.COLUMNS).eq("id_usuario", user_id).execute()
+        return self._map(result.data[0]) if result.data else None
 
-    def username_exists(self, username: str) -> bool:
-        result = (
-            self.client.table("usuario")
-            .select("id_usuario")
-            .eq("usuario", username)
-            .limit(1)
-            .execute()
-        )
-        return bool(result.data)
+    def update(self, actor_id: int, user_id: int, changes: dict) -> None:
+        self.client.rpc("autoruta_update_employee", {
+            "actor_id": actor_id, "employee_id": user_id, "changes": changes,
+        }).execute()
 
-    def create_user(
-        self,
-        nombre: str,
-        usuario: str,
-        password_hash: str,
-        role_id: int,
-        branch_id: int,
-    ) -> None:
-        self.client.table("usuario").insert(
-            {
-                "nombre": nombre,
-                "usuario": usuario,
-                "password": password_hash,
-                "id_rol": role_id,
-                "id_sucursal": branch_id,
-            }
-        ).execute()
+    @staticmethod
+    def _map(row: dict) -> ManagedUser:
+        role, branch = row["rol"], row["sucursal"]
+        if not role or not branch:
+            raise UserRelationNotFoundError()
+        fields = {key: value for key, value in row.items() if key not in {"rol", "sucursal"}}
+        return ManagedUser(**fields, rol=role["nombre"], sucursal=branch["nombre"])

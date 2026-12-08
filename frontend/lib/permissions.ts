@@ -46,7 +46,7 @@ export type Access = "gestiona" | "consulta";
 
 /**
  * Matriz definitiva rol → grupo → gestiona | consulta.
- * Es la única fuente de verdad: el menú, las rutas, los botones y las pruebas salen de aquí.
+ * Controla la presentación. FastAPI autoriza cada operación real.
  */
 export const matrix: Record<Role, Partial<Record<Group, Access>>> = {
   owner: {
@@ -75,7 +75,7 @@ export const matrix: Record<Role, Partial<Record<Group, Access>>> = {
 /** Acciones finas que ya usan las pantallas. `gestiona` las habilita todas; `consulta` solo `read`. */
 const moduleActions: Record<Module, readonly string[]> = {
   decisions: ["read"],
-  employees: ["read", "create", "assign"],
+  employees: ["read", "create", "assign", "edit", "status"],
   branches: ["read", "edit"],
   fleet: ["read", "create", "edit", "documents", "transfer", "history"],
   pricing: ["read", "edit", "discount"],

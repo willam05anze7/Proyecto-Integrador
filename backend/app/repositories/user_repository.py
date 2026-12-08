@@ -1,127 +1,53 @@
-from typing import Any
+from datetime import datetime
+from uuid import UUID
 
 from supabase import Client
 
-from app.models.user import UserProfile, UserRecord
+from app.models.user import CustomerProfile, EmployeeProfile
 
 
 class UserRepository:
     def __init__(self, client: Client) -> None:
         self.client = client
 
-    def find_by_username(self, username: str) -> UserRecord | None:
+    def find_employees(self, subject: UUID) -> list[EmployeeProfile]:
         result = (
             self.client.table("usuario")
-            .select("id_usuario,nombre,usuario,password,id_rol,id_sucursal")
-            .eq("usuario", username)
-            .limit(1)
+            .select(
+                "id_usuario,nombre,estado,bloqueado_hasta,id_sucursal,"
+                "rol!usuario_id_rol_fkey(nombre),sucursal!usuario_id_sucursal_fkey(nombre)"
+            )
+            .eq("auth_user_id", str(subject))
+            .limit(2)
             .execute()
         )
-        if not result.data:
-            return None
-        return self._to_user_record(result.data[0])
+        employees = []
+        for row in result.data:
+            blocked_until = row["bloqueado_hasta"]
+            employees.append(EmployeeProfile(
+                id_usuario=row["id_usuario"],
+                nombre=row["nombre"],
+                estado=row["estado"],
+                bloqueado_hasta=datetime.fromisoformat(blocked_until) if blocked_until else None,
+                rol=(row["rol"] or {}).get("nombre"),
+                sucursal=(row["sucursal"] or {}).get("nombre"),
+                id_sucursal=row["id_sucursal"],
+            ))
+        return employees
 
-    def find_by_id(self, user_id: int) -> UserRecord | None:
+    def find_customers(self, subject: UUID) -> list[CustomerProfile]:
         result = (
-            self.client.table("usuario")
-            .select("id_usuario,nombre,usuario,password,id_rol,id_sucursal")
-            .eq("id_usuario", user_id)
-            .limit(1)
+            self.client.table("cliente")
+            .select("id_cliente,nombre,apellido,estado")
+            .eq("auth_user_id", str(subject))
+            .limit(2)
             .execute()
         )
-        if not result.data:
-            return None
-        return self._to_user_record(result.data[0])
-
-    def update_password(self, user_id: int, password_hash: str) -> None:
-        self.client.table("usuario").update({"password": password_hash}).eq(
-            "id_usuario", user_id
-        ).execute()
-
-    def create_customer(self, nombre: str, usuario: str, password_hash: str) -> UserRecord:
-        role_result = (
-            self.client.table("rol")
-            .select("id_rol")
-            .ilike("nombre", "cliente")
-            .limit(1)
-            .execute()
-        )
-        branch_result = (
-            self.client.table("sucursal")
-            .select("id_sucursal")
-            .order("id_sucursal")
-            .limit(1)
-            .execute()
-        )
-        if not role_result.data:
-            raise RegistrationSetupError("No existe un rol Cliente en la base de datos.")
-        if not branch_result.data:
-            raise RegistrationSetupError("No existe una sucursal para asignar a la cuenta.")
-
-        result = self.client.table("usuario").insert(
-            {
-                "nombre": nombre,
-                "usuario": usuario,
-                "password": password_hash,
-                "id_rol": int(role_result.data[0]["id_rol"]),
-                "id_sucursal": int(branch_result.data[0]["id_sucursal"]),
-            }
-        ).execute()
-        if result.data:
-            return self._to_user_record(result.data[0])
-        user = self.find_by_username(usuario)
-        if user is None:
-            raise RuntimeError("No se pudo recuperar la cuenta recién creada.")
-        return user
-
-    def get_profile(self, user: UserRecord) -> UserProfile:
-        role_result = (
-            self.client.table("rol")
-            .select("nombre")
-            .eq("id_rol", user.id_rol)
-            .limit(1)
-            .execute()
-        )
-        branch_result = (
-            self.client.table("sucursal")
-            .select("nombre")
-            .eq("id_sucursal", user.id_sucursal)
-            .limit(1)
-            .execute()
-        )
-
-        if not role_result.data:
-            raise UserRelationNotFoundError(
-                f"No existe el rol con id_rol={user.id_rol}."
-            )
-        if not branch_result.data:
-            raise UserRelationNotFoundError(
-                f"No existe la sucursal con id_sucursal={user.id_sucursal}."
-            )
-
-        return UserProfile(
-            id_usuario=user.id_usuario,
-            nombre=user.nombre,
-            usuario=user.usuario,
-            rol=str(role_result.data[0]["nombre"]),
-            sucursal=str(branch_result.data[0]["nombre"]),
-        )
-
-    @staticmethod
-    def _to_user_record(row: dict[str, Any]) -> UserRecord:
-        return UserRecord(
-            id_usuario=int(row["id_usuario"]),
-            nombre=str(row["nombre"]),
-            usuario=str(row["usuario"]),
-            password=str(row["password"]),
-            id_rol=int(row["id_rol"]),
-            id_sucursal=int(row["id_sucursal"]),
-        )
+        return [
+            CustomerProfile(row["id_cliente"], f'{row["nombre"]} {row["apellido"]}'.strip(), row["estado"])
+            for row in result.data
+        ]
 
 
 class UserRelationNotFoundError(Exception):
-    pass
-
-
-class RegistrationSetupError(Exception):
     pass

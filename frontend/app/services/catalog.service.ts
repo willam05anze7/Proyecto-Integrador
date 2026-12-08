@@ -1,18 +1,27 @@
 import { getConfiguration } from "./configuration.service";
 import { readStored, saveStored } from "./browser-storage";
-import { getVehicles as getApiVehicles } from "./vehicle.service";
+import { fleetRequest, getPublicVehicle, getPublicVehicles } from "./vehicle.service";
 import { models, vehicles } from "../mocks/catalog";
 import type { Branch, Category, VehicleModel, VehicleRecord } from "../models/demo";
-import type { Seguro } from "../models/schema";
+import type { Seguro, SucursalHorario, Extra } from "../models/schema";
+import type { PublicVehicle } from "../models/vehicle";
 import { getAccessories, getInsurance } from "./vehicle-extras.service";
 
 export const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS !== "false";
-export type CatalogVehicle = VehicleRecord & {
-  model: VehicleModel; branch: Branch; category: Category; accessories: string[]; seguro: Seguro[];
+export type CatalogVehicle = Omit<PublicVehicle, "marca" | "modelo" | "categoria" | "sucursal" | "disponibilidad_verificada"> & {
+  model: VehicleModel; branch: Pick<Branch, "id_sucursal" | "nombre">;
+  category: Pick<Category, "id_categoria" | "nombre">;
+  estado?: string; monto_garantia?: number; accessories?: string[]; seguro?: Seguro[];
 };
 
 export async function getCatalogOptions() {
-  if (!USE_MOCKS) throw new Error("servicePending");
+  if (!USE_MOCKS) {
+    const options = await fleetRequest("/catalog/options") as {
+      branches: (Branch & { horarios: SucursalHorario[] })[];
+      categories: Pick<Category, "id_categoria" | "nombre">[];
+    };
+    return { ...options, hours: options.branches.flatMap((branch) => branch.horarios), extras: [] as Extra[] };
+  }
   return { branches: getConfiguration("branches"), categories: getConfiguration("categories"), hours: getConfiguration("hours"), extras: getConfiguration("extras") };
 }
 
@@ -25,7 +34,7 @@ export function updateDemoVehicle(vehicle: VehicleRecord) {
   saveStored(fleetKey, [...getDemoFleet().filter(({ placa }) => placa !== vehicle.placa), vehicle]);
 }
 
-export async function getVehicles(): Promise<CatalogVehicle[]> {
+export async function getVehicles(filters?: URLSearchParams): Promise<CatalogVehicle[]> {
   if (USE_MOCKS) {
     const insurance = getInsurance();
     const storedAccessories = getAccessories();
@@ -41,29 +50,22 @@ export async function getVehicles(): Promise<CatalogVehicle[]> {
       }];
     });
   }
-  return (await getApiVehicles()).map((vehicle) => ({
+  return (await getPublicVehicles(filters)).map(publicView);
+}
+
+function publicView(vehicle: PublicVehicle): CatalogVehicle {
+  return {
     ...vehicle,
-    id_vehiculo: vehicle.id_vehiculo ?? 0,
-    anio: vehicle.anio ?? 0,
-    color: vehicle.color ?? null,
-    kilometraje_actual: vehicle.kilometraje_actual ?? 0,
-    monto_garantia: vehicle.monto_garantia ?? 0,
-    sector_estacionamiento: vehicle.sector_estacionamiento ?? null,
-    estado: vehicle.estado ?? "disponible",
-    tarifa_dia: vehicle.tarifa_dia ?? 0,
-    tarifa_semana: vehicle.tarifa_semana ?? 0,
-    tarifa_mes: vehicle.tarifa_mes ?? 0,
-    tipo_combustible: vehicle.tipo_combustible ?? "gasolina",
-    transmision: vehicle.transmision ?? "manual",
-    imagen_url: vehicle.imagen_url ?? null,
     model: { id_modelo: vehicle.id_modelo, marca: vehicle.marca, nombre_modelo: vehicle.modelo },
-    branch: { id_sucursal: vehicle.id_sucursal, nombre: vehicle.sucursal, direccion: "", horario_atencion: null },
-    category: { id_categoria: vehicle.id_categoria, nombre: vehicle.categoria, experiencia_minima_anos: 0 },
-    accessories: [],
-    seguro: vehicle.seguro ?? [],
-  } satisfies CatalogVehicle));
+    branch: { id_sucursal: vehicle.id_sucursal, nombre: vehicle.sucursal },
+    category: { id_categoria: vehicle.id_categoria, nombre: vehicle.categoria },
+  };
 }
 
 export async function getVehicleByPlate(plate: string) {
+  if (!USE_MOCKS) {
+    const row = await getPublicVehicle(plate);
+    return row && publicView(row);
+  }
   return (await getVehicles()).find(({ placa }) => placa === plate);
 }

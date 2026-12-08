@@ -16,7 +16,7 @@ export function VehicleCard({ vehicle }: { vehicle: CatalogVehicle }) {
         : <span className="vehicle-photo-placeholder">{t("Sin foto")}</span>}
     </Link>
     <div className="vehicle-body">
-      <div className="vehicle-meta"><span>{t(vehicle.category.nombre)}</span><span className="status">{t(vehicle.estado)}</span></div>
+      <div className="vehicle-meta"><span>{t(vehicle.category.nombre)}</span>{vehicle.estado && <span className="status">{t(vehicle.estado)}</span>}</div>
       <h3>{name}</h3>
       <p>{vehicle.anio} · {vehicle.branch.nombre}</p>
       <p>{t(fuelLabels[vehicle.tipo_combustible])} · {t(transmissionLabels[vehicle.transmision])}</p>

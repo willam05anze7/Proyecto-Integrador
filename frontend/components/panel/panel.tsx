@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useState } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import type { VehicleRecord } from "../../app/models/demo";
 import { USE_MOCKS } from "../../app/services/catalog.service";
 import { getPanelData, storeVehicle } from "../../app/services/panel.service";
@@ -23,8 +23,13 @@ import { Workshop } from "./workshop";
 import { ClientDirectory } from "./client-directory";
 import { Decisions } from "./decisions";
 import { EmployeeForm } from "./employee-form";
+import { EmployeeDirectory } from "./employee-directory";
+import { AuditEvents } from "./audit-events";
 import { FleetForm } from "./fleet-form";
 import { FleetDetails } from "./fleet-details";
+import { FleetModels } from "./fleet-models";
+import { FleetHistory } from "./fleet-history";
+import { FleetCompliance } from "./fleet-compliance";
 import { Transfers } from "./transfers";
 import { HandoverHistory } from "./handover-history";
 import { OperationsDraft } from "./operations-draft";
@@ -68,9 +73,11 @@ function StaffPanel({ session, module }: { session: Session; module?: Module }) 
 function ModuleContent({ session, module }: { session: Session; module: Module }) {
   const { t } = usePreferences();
   const manages = puedeGestionar(session.role, module);
+  if (!USE_MOCKS && module === "employees") return <EmployeeDirectory role={session.role} />;
+  if (!USE_MOCKS && module === "audit") return <AuditEvents />;
+  if (!USE_MOCKS && module !== "branches" && module !== "fleet") return <p className="notice" role="status">{t("Pendientes de integración")}</p>;
   if (pendingDefinition.has(module)) return <PendingDefinition module={module} />;
   if (module === "decisions" || module === "reports") return <Decisions mode={module === "reports" && manages ? "report" : "overview"} />;
-  if (!USE_MOCKS) return <ModuleRecords session={session} module={module} />;
   if (module === "branches") return <Tabs label={t("Sucursales y categorías")} tabs={[
     { key: "branches", label: t("Sucursales"), content: <ConfigurationPanel group="branches" readOnly={!manages} /> },
     { key: "phones", label: t("Teléfonos"), content: <ConfigurationPanel group="phones" readOnly={!manages} /> },
@@ -94,7 +101,10 @@ function ModuleContent({ session, module }: { session: Session; module: Module }
   if (module === "clients") return <ClientDirectory session={session} />;
   if (module === "fleet") return <Tabs label={t("Flota")} tabs={[
     { key: "vehicles", label: t("Vehículos"), content: <ModuleRecords session={session} module={module} /> },
-    { key: "transfers", label: t("Traslados"), content: <Transfers role={session.role} userId={session.userId} /> },
+    ...(!USE_MOCKS && manages ? [{ key: "models", label: t("Marca y modelo"), content: <FleetModels /> }] : []),
+    ...(USE_MOCKS || canAccess(session.role, "fleet", "transfer") ? [
+      { key: "transfers", label: t("Traslados"), content: <Transfers role={session.role} userId={session.userId} /> },
+    ] : []),
   ]} />;
   return <ModuleRecords session={session} module={module} />;
 }
@@ -160,14 +170,27 @@ function ModuleRecords({ session, module }: { session: Session; module: Module }
     {resource.value.length ? <div className="record-grid">
       {resource.value.map((record, index) => <article className="panel-card" key={index}>
         <dl className="breakdown">{Object.entries(record).filter(([key, value]) => Object.hasOwn(labels, key) && value !== undefined).map(([key, value]) => <div key={key}><dt>{t(labels[key])}</dt><dd>{key === "nextPickup" ? formatDateTime(readLocalDateTime(String(value))) : t(String(value))}</dd></div>)}</dl>
-        {module === "fleet" && <details className="inline-details">
-          <summary>{t("Seguros y accesorios")}</summary>
+        {module === "fleet" && (USE_MOCKS || manages) && <FleetDisclosure label={t("Seguros y accesorios")}>
           <FleetDetails vehicleId={(record as VehicleRecord).id_vehiculo} readOnly={!manages} />
-        </details>}
+        </FleetDisclosure>}
+        {module === "fleet" && !USE_MOCKS && manages && <FleetDisclosure label={t("Historial")}>
+          <FleetHistory vehicleId={(record as VehicleRecord).id_vehiculo} />
+        </FleetDisclosure>}
+        {module === "fleet" && !USE_MOCKS && manages && <FleetDisclosure label={t("Documentación y rastreador")}>
+          <FleetCompliance vehicleId={(record as VehicleRecord).id_vehiculo} />
+        </FleetDisclosure>}
         {module === "fleet" && manages && <button className="button secondary" onClick={() => setEditor({ vehicle: record as VehicleRecord })}>{t("Modificar")}</button>}
         {module === "cleaning" && manages && <button className="button" onClick={() => void markClean(record as VehicleRecord)}>{t("Marcar como limpio")}</button>}
       </article>)}
     </div> : <p className="notice">{t("No hay registros.")}</p>}
     {pending[module] && <p className="notice">{t("Pendientes de integración")} · {t(pending[module])}</p>}
   </div>;
+}
+
+function FleetDisclosure({ label, children }: { label: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return <details className="inline-details" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <summary>{label}</summary>
+    {open && children}
+  </details>;
 }

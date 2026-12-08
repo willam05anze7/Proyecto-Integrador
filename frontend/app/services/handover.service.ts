@@ -68,7 +68,7 @@ async function recordHandover(history: HandoverStore, evidence: Evidence) {
   const reservations = await getReservations();
   const reservation = reservations.find(({ id_reserva }) => id_reserva === evidence.reference);
   const vehicle = reservation?.placa ? await getVehicleByPlate(reservation.placa) : undefined;
-  if (!vehicle || !reservation || reservation.estado !== "confirmada" || history.rentals.some(({ id_reserva }) => id_reserva === evidence.reference)) {
+  if (!vehicle || vehicle.monto_garantia === undefined || !reservation || reservation.estado !== "confirmada" || history.rentals.some(({ id_reserva }) => id_reserva === evidence.reference)) {
     throw new Error("invalidHandover");
   }
   const payments = (await getPayments()).filter(({ id_reserva }) => id_reserva === evidence.reference);
