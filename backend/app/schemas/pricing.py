@@ -173,10 +173,12 @@ class QuoteResponse(PricingResponse):
     total: Money
     guarantee: Money
     advance: Money
+    charges: Money = Decimal("0")
     season_name: str | None
     mileage_plan_name: str | None
     lines: list[QuoteLineResponse]
     fingerprint: Annotated[str, Field(pattern="^[0-9a-f]{64}$")]
+    reservation_fingerprint: Annotated[str, Field(pattern="^[0-9a-f]{64}$")] | None = None
     discount_request_id: UUID | None
 
 

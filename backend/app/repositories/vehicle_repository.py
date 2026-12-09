@@ -11,23 +11,19 @@ from app.models.vehicle import VehicleRecord
 
 logger = logging.getLogger(__name__)
 
-BASE_COLUMNS = (
+CATALOG_COLUMNS = (
     "id_vehiculo,placa,anio,color,tarifa_dia,tarifa_semana,tarifa_mes,"
     "id_modelo,id_sucursal,id_categoria,imagen_url,tipo_combustible,transmision,"
     "modelo!vehiculo_id_modelo_fkey(nombre_modelo,marca),"
-    "categoria!vehiculo_id_categoria_fkey(nombre),"
     "sucursal!vehiculo_id_sucursal_fkey(nombre)"
 )
-PUBLIC_COLUMNS = BASE_COLUMNS.replace(
-    "categoria!vehiculo_id_categoria_fkey(nombre)",
-    "categoria!vehiculo_id_categoria_fkey(nombre,autoruta_tarifa_categoria!"
-    "autoruta_tarifa_categoria_id_categoria_fkey(tarifa_dia,tarifa_semana,tarifa_mes))",
+CATEGORY_COLUMNS = ",categoria!vehiculo_id_categoria_fkey"
+PUBLIC_COLUMNS = (
+    CATALOG_COLUMNS + CATEGORY_COLUMNS + "(nombre,autoruta_tarifa_categoria!"
+    "autoruta_tarifa_categoria_id_categoria_fkey(tarifa_dia,tarifa_semana,tarifa_mes))"
 )
-VEHICLE_COLUMNS = BASE_COLUMNS + ",kilometraje_actual,monto_garantia,sector_estacionamiento,estado"
-
-
-def missing_category_rates(error: APIError) -> bool:
-    return error.code == "PGRST200" and "autoruta_tarifa_categoria" in error.message
+PRIVATE_COLUMNS = ",kilometraje_actual,monto_garantia,sector_estacionamiento,estado"
+VEHICLE_COLUMNS = PUBLIC_COLUMNS + PRIVATE_COLUMNS
 RESOURCE_COLUMNS = {
     "models": ("modelo", "id_modelo,marca,nombre_modelo", "id_modelo"),
     "accessories": ("vehiculo_accesorio", "id_accesorio,id_vehiculo,nombre_accesorio", "id_accesorio"),
@@ -53,7 +49,7 @@ class VehicleRepository:
             page_offset = 0
             page_size = 500
             while True:
-                page = self._vehicle_page(filters, public, page_offset, page_size, omit_price=True)
+                page = self._vehicle_page(filters, public, page_offset, page_size)
                 projected = [self._project(row, public) for row in page]
                 matches.extend(row for row in projected if self._matches_price(row, price_filters))
                 if len(matches) >= offset + limit or len(page) < page_size:
@@ -63,38 +59,32 @@ class VehicleRepository:
         rows = self._vehicle_page(filters, public, offset, limit)
         return [self._project(row, public) for row in rows]
 
-    def _vehicle_page(
-        self, filters: dict, public: bool, offset: int, limit: int, omit_price: bool = False,
-        legacy_projection: bool = False,
-    ) -> list:
-        columns = (BASE_COLUMNS if legacy_projection else PUBLIC_COLUMNS) if public else VEHICLE_COLUMNS
-        query = self.client.table("vehiculo").select(columns)
-        for key, value in filters.items():
-            if value is None:
-                continue
-            if omit_price and key in {"min_price", "max_price"}:
-                continue
-            if key == "q":
-                query = query.ilike("placa", f"%{value}%")
-            elif key == "estado" and value in {"en taller", "mantenimiento", "en traslado", "en_traslado"}:
-                aliases = ["en taller", "mantenimiento"] if value in {"en taller", "mantenimiento"} else ["en traslado", "en_traslado"]
-                query = query.in_("estado", aliases)
-            elif key == "max_price":
-                query = query.lte("tarifa_dia", value)
-            elif key == "min_price":
-                query = query.gte("tarifa_dia", value)
-            else:
-                query = query.eq(key, value)
-        try:
+    def _vehicle_page(self, filters: dict, public: bool, offset: int, limit: int) -> list:
+        def read(columns: str) -> list:
+            query = self.client.table("vehiculo").select(columns)
+            for key, value in filters.items():
+                if value is None or key in {"min_price", "max_price"}:
+                    continue
+                if key == "q":
+                    query = query.ilike("placa", f"%{value}%")
+                elif key == "estado" and value in {"en taller", "mantenimiento", "en traslado", "en_traslado"}:
+                    aliases = ["en taller", "mantenimiento"] if value in {"en taller", "mantenimiento"} else ["en traslado", "en_traslado"]
+                    query = query.in_("estado", aliases)
+                else:
+                    query = query.eq(key, value)
             return query.order("id_vehiculo").range(offset, offset + limit - 1).execute().data
+
+        try:
+            return read(PUBLIC_COLUMNS if public else VEHICLE_COLUMNS)
         except APIError as error:
-            if public and not omit_price and not legacy_projection and missing_category_rates(error):
-                return self._vehicle_page(filters, public, offset, limit, legacy_projection=True)
-            raise
+            if error.code != "PGRST200" or "'autoruta_tarifa_categoria'" not in (error.message or ""):
+                raise
+            columns = CATALOG_COLUMNS + CATEGORY_COLUMNS + "(nombre)"
+            return read(columns if public else columns + PRIVATE_COLUMNS)
 
     @staticmethod
-    def _matches_price(row: dict, filters: dict) -> bool:
-        rate = row["tarifa_dia"]
+    def _matches_price(row: dict | VehicleRecord, filters: dict) -> bool:
+        rate = row.tarifa_dia if isinstance(row, VehicleRecord) else row["tarifa_dia"]
         return rate is not None and (
             ("min_price" not in filters or rate >= filters["min_price"])
             and ("max_price" not in filters or rate <= filters["max_price"])
@@ -102,14 +92,7 @@ class VehicleRepository:
 
     def get(self, identifier: int | str, public: bool = False):
         column = "id_vehiculo" if isinstance(identifier, int) else "placa"
-        try:
-            rows = self.client.table("vehiculo").select(
-                PUBLIC_COLUMNS if public else VEHICLE_COLUMNS
-            ).eq(column, identifier).limit(1).execute().data
-        except APIError as error:
-            if not public or not missing_category_rates(error):
-                raise
-            rows = self.client.table("vehiculo").select(BASE_COLUMNS).eq(column, identifier).limit(1).execute().data
+        rows = self._vehicle_page({column: identifier}, public, 0, 1)
         return self._project(rows[0], public) if rows else None
 
     def resources(self, kind: str, filters: dict, offset: int, limit: int) -> list[dict]:

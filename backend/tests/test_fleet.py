@@ -265,6 +265,24 @@ class FleetRepositoryTests(TestCase):
         self.assertEqual(projected.tarifa_dia, 155.0)
         self.assertEqual(projected.tarifa_semana, 900.0)
 
+    def test_catalog_can_read_persisted_vehicle_rates_before_category_migration(self):
+        client = Mock()
+        table = client.table.return_value
+        primary, fallback = Mock(), Mock()
+        table.select.side_effect = [primary, fallback]
+        primary.eq.return_value.order.return_value.range.return_value.execute.side_effect = APIError({
+            "code": "PGRST200", "message": "Could not find a relationship between 'categoria' and "
+            "'autoruta_tarifa_categoria' in the schema cache",
+        })
+        fallback.eq.return_value.order.return_value.range.return_value.execute.return_value.data = [
+            asdict(VEHICLE) | {"modelo": {"nombre_modelo": "Modelo", "marca": "Marca"},
+                               "categoria": {"nombre": "Cat"}, "sucursal": {"nombre": "Centro"}}
+        ]
+        row = VehicleRepository(client).get(VEHICLE.placa, public=True)
+        self.assertEqual(row["tarifa_dia"], VEHICLE.tarifa_dia)
+        self.assertNotIn("autoruta_tarifa_categoria", table.select.call_args.args[0])
+        fallback.eq.assert_called_once_with("placa", VEHICLE.placa)
+
     def test_compensates_sql_rollback_but_not_an_unknown_commit(self):
         client = Mock()
         bucket = client.storage.from_.return_value

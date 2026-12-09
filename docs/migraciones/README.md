@@ -13,6 +13,9 @@ Las propuestas [12 Notificaciones](12_integracion.md) y [13 Reportes y auditorí
 La [guía de integración del módulo 07](08_integracion.md) describe el paso 08 de Entrega y Devolución. Mantiene bloqueada la instalación hasta integrar y verificar las fuentes de Clientes, Tarifas y Reservas (pasos 05–07), Pagos, Flota, Mantenimiento, Incidentes y firma. Incluye el orden de integración, los endpoints, las banderas y las pruebas pendientes. Las verificaciones [previa](verificaciones/08_verificacion_previa.sql) y [posterior](verificaciones/08_verificacion_posterior.sql) son de solo lectura y se prepararon para una instancia sintética autorizada.
 
 Los pasos 01–04 son la base instalada reportada. Los archivos 05 Clientes y 06 Tarifas están disponibles en el repositorio y requieren comprobación de instalación. El paso 07 corresponde al módulo de Reservas en desarrollo. Los pasos 08–13 conservan sus protecciones. El DDL local es una referencia de compatibilidad y requiere confrontarse con el catálogo real.
+El [módulo 06 de Reservas](../modulo06-reservas.md) documenta el paso 07, el orden de bloqueo compartido con Entrega y las dependencias para habilitar las operaciones.
+
+El inventario real de Supabase y el DDL entregado son referencias de compatibilidad. Los pasos 1–4 describen la base anterior de identidades, seguridad, configuración y flota. El paso 5 es el módulo de tarifas de la rama `feature/tarifas`, basada en `dev`; reutiliza temporadas y extras existentes. Las propuestas anteriores se conservan como antecedentes. Entre las diferencias verificadas están las restricciones únicas de modelo y horario en la instancia real. No se aplicó SQL ni se modificó Storage.
 
 ## Decisiones del documento oficial 
 

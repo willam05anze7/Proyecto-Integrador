@@ -17,6 +17,26 @@ const { safeRedirect } = require("../lib/navigation.ts");
 const { filterCatalog, readSearch } = require("../lib/catalog-filters.ts");
 const { isUserProfile, profileRole } = require("../lib/web-auth.ts");
 
+test("the local proxy validates the original loopback host when Next normalizes the URL", (context) => {
+  const { NextRequest } = require("next/server");
+  const { hasSameOrigin } = require("../lib/web-auth-server.ts");
+  const previous = process.env.NODE_ENV;
+  context.after(() => {
+    if (previous === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previous;
+  });
+  process.env.NODE_ENV = "development";
+  const request = new NextRequest("http://localhost:3000/api/auth/register", {
+    headers: { Host: "127.0.0.1:3000" },
+  });
+  assert.equal(hasSameOrigin(request, "http://127.0.0.1:3000"), true);
+  assert.equal(hasSameOrigin(request, "http://localhost:3000"), false);
+  assert.equal(hasSameOrigin(request, "http://127.0.0.1:3001"), false);
+  assert.equal(hasSameOrigin(request, "https://external.example.test"), false);
+  process.env.NODE_ENV = "production";
+  assert.equal(hasSameOrigin(request, "http://127.0.0.1:3000"), false);
+
+
 test("remote operations read candidate and rental contracts and preserve backend outages", async (context) => {
   const { remoteOperations } = require("../app/services/remote-operations.service.ts");
   const previousMode = process.env.NEXT_PUBLIC_USE_MOCKS;

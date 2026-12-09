@@ -21,6 +21,7 @@ class QuoteLine:
     quantity: int
     unit_price: Decimal
     total: Decimal
+    extra_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -41,6 +42,11 @@ class RentalQuote:
     lines: tuple[QuoteLine, ...]
     fingerprint: str
     discount_request_id: UUID | None = None
+    season_id: int | None = None
+    daily_km: int | None = None
+    excess_km_rate: Decimal | None = None
+    reservation_fingerprint: str | None = None
+    charges: Decimal = Decimal("0")
 
     def as_response(self) -> dict:
         return {
@@ -55,6 +61,7 @@ class RentalQuote:
             "total": self.total,
             "guarantee": self.guarantee,
             "advance": self.advance,
+            "charges": self.charges,
             "season_name": self.season_name,
             "mileage_plan_name": self.mileage_plan_name,
             "lines": [
@@ -67,5 +74,6 @@ class RentalQuote:
                 for line in self.lines
             ],
             "fingerprint": self.fingerprint,
+            "reservation_fingerprint": self.reservation_fingerprint,
             "discount_request_id": str(self.discount_request_id) if self.discount_request_id else None,
         }

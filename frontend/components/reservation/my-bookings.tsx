@@ -16,19 +16,17 @@ import { usePreferences } from "../layout/preferences";
 import { ResourceState } from "../ui/resource-state";
 import { useResource } from "../ui/use-resource";
 import { IncidentForm } from "./incident-form";
-import { RemoteCustomerIncident } from "../panel/remote-workshop";
+import { LiveReservations } from "./live-reservations";
 
 export function MyBookingsPage() {
-  return <Access area="customer">{(session) => USE_MOCKS ? <MyBookings clientId={session.clientId} /> : <RemoteBookings />}</Access>;
+  return <Access area="customer" availableInRealMode>{(session) => USE_MOCKS
+    ? <MyBookings clientId={session.clientId} />
+    : <LiveMyBookings />}</Access>;
 }
 
-function RemoteBookings() {
+function LiveMyBookings() {
   const { t } = usePreferences();
-  return <main className="container page narrow stack">
-    <h1>{t("Mis reservas")}</h1>
-    <p className="notice">{t("Pendientes de integración")}</p>
-    <RemoteCustomerIncident />
-  </main>;
+  return <main className="container page narrow"><h1>{t("Mis reservas")}</h1><LiveReservations /></main>;
 }
 
 function MyBookings({ clientId }: { clientId?: number }) {

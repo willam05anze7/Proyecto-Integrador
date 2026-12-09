@@ -1,4 +1,5 @@
-from contextlib import asynccontextmanager
+import asyncio
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import request_validation_exception_handler
@@ -26,8 +27,10 @@ from app.api.routes.vehicles import router as vehicles_router
 from app.api.routes.vehicles import catalog as catalog_router
 from app.api.routes.fleet_operations import router as fleet_operations_router
 from app.api.routes.pricing import router as pricing_router
+from app.api.routes.reservations import router as reservations_router
 from app.core.config import get_settings
 from app.core.image_upload import LimitImageRequest
+from app.services.reservation_expiration import expire_periodically
 
 settings = get_settings()
 
@@ -35,7 +38,15 @@ settings = get_settings()
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     settings.validate()
-    yield
+    expiration_enabled = settings.reservation_writes_enabled and settings.audit_enabled
+    worker = asyncio.create_task(expire_periodically()) if expiration_enabled else None
+    try:
+        yield
+    finally:
+        if worker is not None:
+            worker.cancel()
+            with suppress(asyncio.CancelledError):
+                await worker
 
 
 app = FastAPI(title="Global Car API", version="0.1.0", lifespan=lifespan)
@@ -83,7 +94,7 @@ app.add_middleware(
     allow_origins=settings.frontend_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
 app.include_router(auth_router, prefix="/api/v1")
@@ -106,6 +117,7 @@ app.include_router(vehicles_router, prefix="/api/v1")
 app.include_router(catalog_router, prefix="/api/v1")
 app.include_router(fleet_operations_router, prefix="/api/v1")
 app.include_router(pricing_router, prefix="/api/v1")
+app.include_router(reservations_router, prefix="/api/v1")
 
 
 @app.get("/health")

@@ -42,6 +42,7 @@ class Settings:
         self.firebase_project = os.getenv("AUTORUTA_FIREBASE_PROJECT", "").strip()
         self.configuration_writes_enabled = os.getenv("AUTORUTA_CONFIGURATION_WRITES_ENABLED") == "true"
         self.pricing_writes_enabled = os.getenv("AUTORUTA_PRICING_WRITES_ENABLED") == "true"
+        self.reservation_writes_enabled = os.getenv("AUTORUTA_RESERVATION_WRITES_ENABLED") == "true"
         self.fleet_writes_enabled = os.getenv("AUTORUTA_FLEET_WRITES_ENABLED") == "true"
         self.transfer_writes_enabled = os.getenv("AUTORUTA_TRANSFER_WRITES_ENABLED") == "true"
         self.vehicle_images_enabled = os.getenv("AUTORUTA_VEHICLE_IMAGES_ENABLED") == "true"

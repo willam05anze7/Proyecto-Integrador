@@ -72,6 +72,8 @@ export type RentalQuote = {
   season_name: string | null;
   mileage_plan_name: string | null;
   fingerprint: string;
+  reservation_fingerprint: string | null;
+  charges: number;
   discount_request_id: string | null;
   lines: { name: string; quantity: number; unit_price: number; total: number }[];
 };
@@ -95,12 +97,27 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function validQuote(value: unknown): value is RentalQuote {
-  if (!isRecord(value)) return false;
-  return ["days", "base", "season", "extras", "mileage_plan", "excess_kilometers",
-    "discount", "subtotal", "total", "guarantee", "advance"].every((key) => typeof value[key] === "number") &&
-    Array.isArray(value.lines) && value.lines.every((line) => isRecord(line) &&
-      typeof line.name === "string" && typeof line.total === "number");
+function quoteNumber(value: unknown) {
+  if (typeof value === "number") return value;
+  return typeof value === "string" && /^\d+(\.\d+)?$/.test(value) ? Number(value) : NaN;
+}
+
+export function parseQuote(value: unknown): RentalQuote {
+  const invalid = () => new AuthApiError("El servicio devolvió una cotización inválida.", 502);
+  if (!isRecord(value) || typeof value.fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.fingerprint) ||
+      !Array.isArray(value.lines)) throw invalid();
+  const reservation_fingerprint = typeof value.reservation_fingerprint === "string" &&
+    /^[a-f0-9]{64}$/.test(value.reservation_fingerprint) ? value.reservation_fingerprint : null;
+  const amounts = Object.fromEntries(["days", "base", "season", "extras", "mileage_plan", "excess_kilometers",
+    "discount", "subtotal", "total", "guarantee", "advance"].map((key) => [key, quoteNumber(value[key])]));
+  if (Object.values(amounts).some((amount) => !Number.isFinite(amount) || amount < 0)) throw invalid();
+  const lines = value.lines.map((line: unknown) => {
+    if (!isRecord(line) || typeof line.name !== "string") throw invalid();
+    const quantity = quoteNumber(line.quantity), unit_price = quoteNumber(line.unit_price), total = quoteNumber(line.total);
+    if (![quantity, unit_price, total].every(Number.isFinite)) throw invalid();
+    return { name: line.name, quantity, unit_price, total };
+  });
+  return { ...value, ...amounts, lines, reservation_fingerprint, charges: quoteNumber(value.charges ?? 0) } as RentalQuote;
 }
 
 export async function getPricingOptions(): Promise<PricingOptions> {
@@ -180,8 +197,7 @@ export async function getPricingQuote(values: QuoteInput, staff = false, extra?:
   id_solicitud_descuento?: string;
 }) {
   const payload = await pricingRequest(staff ? "/quote/staff" : "/quote", "POST", { ...values, ...extra });
-  if (!validQuote(payload)) throw new AuthApiError("El servicio devolvió una cotización inválida.", 502);
-  return payload;
+  return parseQuote(payload);
 }
 
 export async function submitDiscountRequest(

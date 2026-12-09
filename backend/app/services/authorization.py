@@ -28,6 +28,7 @@ PERMISSIONS = {
     ("pricing", "discount"): (("empleado", "owner"), ("empleado", "counter"), ("empleado", "billing")),
     ("pricing", "request_discount"): (("empleado", "counter"), ("empleado", "billing")),
     ("pricing", "approve_discount"): ("empleado", "owner"),
+    ("reservations", "publish_terms"): ("empleado", "owner"),
 }
 
 FINANCE_ROLES = {

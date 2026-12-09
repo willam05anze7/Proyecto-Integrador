@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useCallback } from "react";
 import { fuelLabels, transmissionLabels } from "../../app/models/demo";
 import { getVehicleByPlate, USE_MOCKS } from "../../app/services/catalog.service";
@@ -11,6 +12,7 @@ import { ResourceState } from "../ui/resource-state";
 import { useResource } from "../ui/use-resource";
 
 export function VehicleDetails({ plate }: { plate: string }) {
+  const search = useSearchParams();
   const { t } = usePreferences();
   const load = useCallback(async () => ({ vehicle: await getVehicleByPlate(plate) }), [plate]);
   const resource = useResource(load);
@@ -18,7 +20,12 @@ export function VehicleDetails({ plate }: { plate: string }) {
   const { vehicle } = resource.value;
   if (!vehicle) return <main className="container page"><h1>{t("Vehículo no encontrado")}</h1><Link href="/catalogo">{t("Ver catálogo")}</Link></main>;
   const title = `${vehicle.model.marca} ${vehicle.model.nombre_modelo}`;
-  const reserve = `/reservar?placa=${encodeURIComponent(vehicle.placa)}`;
+  const parameters = new URLSearchParams({ placa: vehicle.placa });
+  for (const key of ["pickup", "dropoff"]) {
+    const value = search.get(key);
+    if (value) parameters.set(key, value);
+  }
+  const reserve = `/reservar?${parameters}`;
   return <main className="container page">
     <Link href="/catalogo">← {t("Catálogo")}</Link>
     <div className="detail-layout">
@@ -40,8 +47,8 @@ export function VehicleDetails({ plate }: { plate: string }) {
         </dl>
         {vehicle.accessories && <><h2>{t("Accesorios")}</h2><p>{vehicle.accessories.length ? vehicle.accessories.map(t).join(", ") : t("Sin accesorios registrados")}</p></>}
         {vehicle.seguro && <><h2>{t("Seguros")}</h2><p>{vehicle.seguro.length ? vehicle.seguro.map((item) => `${item.tipo_seguro} · ${item.aseguradora}`).join(", ") : t("Sin seguro registrado")}</p></>}
-        {!USE_MOCKS ? <p className="notice">{t("Disponibilidad por fechas pendiente de verificación.")}</p>
-          : vehicle.estado === "disponible" && vehicle.tarifa_dia > 0 ? <Link className="button" href={reserve}>{t("Reservar")}</Link> : <p className="notice">{t("No disponible")}</p>}
+        {(!USE_MOCKS || (vehicle.estado === "disponible" && vehicle.tarifa_dia > 0))
+          ? <Link className="button" href={reserve}>{t("Reservar")}</Link> : <p className="notice">{t("No disponible")}</p>}
       </section>
     </div>
   </main>;

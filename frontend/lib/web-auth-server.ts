@@ -1,3 +1,4 @@
+import type { NextRequest } from "next/server";
 import { WEB_SESSION_COOKIE } from "./web-auth";
 
 export async function boundedBody(body: ReadableStream<Uint8Array> | null, limit: number): Promise<Blob | null> {
@@ -23,6 +24,19 @@ export async function boundedBody(body: ReadableStream<Uint8Array> | null, limit
 
 type AuthAction = "login" | "me" | "logout" | "register" | "accept-invitation" |
   "recover" | "reset-password" | "activity";
+
+export function hasSameOrigin(request: NextRequest, origin: string | null) {
+  const { hostname, port, protocol } = request.nextUrl;
+  const host = request.headers.get("host")?.toLowerCase();
+  const localHost = /^(localhost|127\.0\.0\.1)(?::([0-9]+))?$/.exec(host ?? "");
+  // Next normalizes loopback URLs to localhost. Compare the original HTTP host in local development.
+  if (process.env.NODE_ENV === "development" && protocol === "http:" &&
+    (hostname === "localhost" || hostname === "127.0.0.1") && localHost &&
+    (localHost[2] || "80") === (port || "80")) {
+    return origin === `http://${host}`;
+  }
+  return origin === request.nextUrl.origin;
+}
 
 export function requestWebAuth(action: AuthAction, token?: string, mutation?: { origin: string; body?: string }) {
   return requestBackend(`/auth/${action}`, action === "me" ? "GET" : "POST", token, mutation);
