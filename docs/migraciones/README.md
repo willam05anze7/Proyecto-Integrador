@@ -1,5 +1,7 @@
 # Integración local de AutoRuta
 
+El ensayo del enlace Reservas–Finanzas–Entrega usa el orden 01–[07c](07c_adelanto_bob.sql) → 08 → 09 → [09a](09a_enlace_reservas_finanzas.sql) → [09b](09b_enlace_reservas_entrega.sql). El paso 07c verifica el 30 % mínimo al céntimo. El paso 09a proyecta movimientos acreditados y custodia para el expediente. El paso 09b conecta candidatos y verificación financiera de Entrega. La [auditoría dirigida](AUDITORIA_MODULO_06.md) contiene el comando del ensayo y los bloqueos de escritura.
+
 El [borrador del paso 09](borradores/09_pagos_garantias_integracion.md) prepara pagos y garantías del módulo 08. Su instalación sigue bloqueada y el enlace con Entrega depende de los contratos persistidos de Clientes, Tarifas y Reservas.
 
 El [borrador de liquidación y facturación](borradores/09_liquidacion_facturacion_integracion.md) amplía los contratos del paso 09 y documenta los bloqueos de integración y las pruebas PostgreSQL pendientes.

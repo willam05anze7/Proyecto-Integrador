@@ -57,12 +57,14 @@ def payment_checks(terms: RentalTerms | None, payment: PaymentVerification | Non
     if terms is None or payment is None:
         return [check("adelanto", None), check("garantia", None)]
     currency_matches = payment.currency == terms.currency
-    required_advance = advance_required(terms.confirmed_price)
+    required_advance = payment.advance_required
+    if required_advance is None:
+        required_advance = advance_required(terms.confirmed_price)
     return [
         check("adelanto", all_verified([
             payment.advance_accredited,
-            currency_matches and payment.advance_amount >= required_advance
-            and (payment.advance_required is None or payment.advance_required == required_advance)
+            currency_matches and required_advance.is_finite() and required_advance >= 0
+            and payment.advance_amount >= required_advance
             if payment.advance_references else None,
         ])),
         check("garantia", all_verified([

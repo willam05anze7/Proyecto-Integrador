@@ -6,8 +6,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from app.schemas.auth import EmailAddress
 
-ShortText = Annotated[str, Field(min_length=1, max_length=100, strip_whitespace=True)]
-Phone = Annotated[str, Field(min_length=1, max_length=30, strip_whitespace=True)]
+ShortText = Annotated[str, Field(min_length=1, max_length=100)]
+Phone = Annotated[str, Field(min_length=1, max_length=30)]
 
 MIN_AGE = 21
 
@@ -109,7 +109,7 @@ class CustomerStatusRequest(CustomerInput):
 
 class CustomerLicenseRequest(CustomerInput):
     """Registro o actualización de licencia (Administrador o Vendedor)."""
-    numero_licencia: str = Field(min_length=1, max_length=50, strip_whitespace=True)
+    numero_licencia: str = Field(min_length=1, max_length=50)
     vencimiento_licencia: date
 
     @field_validator("vencimiento_licencia")

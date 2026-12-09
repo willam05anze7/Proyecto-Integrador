@@ -1,5 +1,5 @@
 import { saveDraft } from "./drafts.service";
-import { advanceExpiresAt, advanceIsExpired, calculateAdvance } from "../../lib/advance";
+import { advanceExpiresAt, advanceIsExpired, calculateAdvance, demoBookingAdvance } from "../../lib/advance";
 import { clients, incidents, payments, reservations } from "../mocks/operations";
 import type { Client, Incident, IncidentView, Payment, Reservation, ReservationView } from "../models/demo";
 import { readStored, saveStored } from "./browser-storage";
@@ -82,7 +82,7 @@ export async function createReservation(
   saveStored(extrasKey, { ...readStored(extrasKey, {}), [id]: extras.map((extra) => ({ ...extra, id_reserva: id })) });
   saveStored(deadlineKey, { ...readStored(deadlineKey, {}), [id]: advanceExpiresAt() });
   saveStored(reservationKey, [...readStored<Reservation[]>(reservationKey, reservations), {
-    ...input, id_reserva: id, fecha_reserva: new Date().toISOString(),
+    ...input, id_reserva: id, fecha_reserva: new Date().toISOString(), anticipo_requerido: calculateAdvance(input.costo_total),
     fecha_inicio: dates.pickup, fecha_fin: dates.dropoff,
   }]);
   return id;
@@ -107,7 +107,7 @@ export async function recordPayment(input: Omit<Payment, "id_pago" | "fecha_pago
   if (!reservation || reservation.estado === "cancelada" || !Number.isFinite(input.monto) || input.monto <= 0) throw new Error("invalidPayment");
   if (input.tipo_pago === "adelanto") {
     if (reservation.estado !== "pendiente de adelanto") throw new Error("invalidPayment");
-    if (input.monto < calculateAdvance(reservation.costo_total)) throw new Error("advanceTooLow");
+    if (input.monto < demoBookingAdvance(reservation)) throw new Error("advanceTooLow");
     const dates = await getReservationDates(reservation.id_reserva);
     if (!dates) throw new Error("missingDates");
     await changeReservation({ ...reservation, estado: "confirmada" }, dates);

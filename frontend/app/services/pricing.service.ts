@@ -68,7 +68,7 @@ export type RentalQuote = {
   subtotal: number;
   total: number;
   guarantee: number;
-  advance: number;
+  advance: string;
   season_name: string | null;
   mileage_plan_name: string | null;
   fingerprint: string;
@@ -109,7 +109,9 @@ export function parseQuote(value: unknown): RentalQuote {
   const reservation_fingerprint = typeof value.reservation_fingerprint === "string" &&
     /^[a-f0-9]{64}$/.test(value.reservation_fingerprint) ? value.reservation_fingerprint : null;
   const amounts = Object.fromEntries(["days", "base", "season", "extras", "mileage_plan", "excess_kilometers",
-    "discount", "subtotal", "total", "guarantee", "advance"].map((key) => [key, quoteNumber(value[key])]));
+    "discount", "subtotal", "total", "guarantee"].map((key) => [key, quoteNumber(value[key])]));
+  const advance = value.advance;
+  if (typeof advance !== "string" || !/^\d+(\.\d{1,2})?$/.test(advance)) throw invalid();
   if (Object.values(amounts).some((amount) => !Number.isFinite(amount) || amount < 0)) throw invalid();
   const lines = value.lines.map((line: unknown) => {
     if (!isRecord(line) || typeof line.name !== "string") throw invalid();
@@ -117,7 +119,7 @@ export function parseQuote(value: unknown): RentalQuote {
     if (![quantity, unit_price, total].every(Number.isFinite)) throw invalid();
     return { name: line.name, quantity, unit_price, total };
   });
-  return { ...value, ...amounts, lines, reservation_fingerprint, charges: quoteNumber(value.charges ?? 0) } as RentalQuote;
+  return { ...value, ...amounts, advance, lines, reservation_fingerprint, charges: quoteNumber(value.charges ?? 0) } as RentalQuote;
 }
 
 export async function getPricingOptions(): Promise<PricingOptions> {

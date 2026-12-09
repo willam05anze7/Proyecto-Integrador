@@ -9,7 +9,7 @@ Este inventario corresponde a la rama local. La matriz distingue implementación
 | 03 Flota RF004–006 | Vehículo, seguros, documentos y traslado | 04 y contratos operativos | Permisos por acción y trazas | Integrado parcialmente según el contexto | Acreditar seguro obligatorio, vínculo de Storage y autoridad de traslados. |
 | 04 Clientes RF008–014 | Directorio y perfil propios en modo real. Proyección parcial para Entrega. | 05 en Git. Enlace correctivo bloqueado. | Sesión propia, alcance de sucursal y proyección de auditoría. | Código y pruebas aisladas. Instalación sin verificar. | Evidencia de identidad, antigüedad, conductores y crédito. |
 | 05 Tarifas RF015–016 y RN006 | Catálogo y cotización remota. Adelanto exacto de 30 %. | 06 en Git. Instalación sin verificar. | Acciones y descuentos sujetos a roles. | Código y pruebas aisladas. | Reservas debe congelar precio y moneda. Cargos requieren políticas verificables. |
-| 06 Reservas RF018–019, RF035 | Implementación del compañero sin inspeccionar | 07 pendiente de revisión | Validar actor, sucursal y expediente | Estado desconocido | Entregar revisiones, exclusión mutua por vehículo, fechas, estados y evento transaccional. |
+| 06 Reservas RF015–019 | Backend, catálogo, asistente, Mis reservas y mostrador integrados en `6fbeb82`. | 07/07b en Git. 09a enlaza los movimientos acreditados de 09. | Actor, sucursal, revisión y exclusión por vehículo. | Suites locales aprobadas. Ensayo PostgreSQL de 09a pendiente. | Acreditación externa persistida, plazos, decisión de precisión monetaria y cartera empresarial verificable. |
 | 07 Entrega RF020–023 | Entrega, devoluciones, cargos y evidencia locales | 08 bloqueada | Sesión, expediente y bitácora | Aisladas; PostgreSQL/Storage pendientes | Aptitud, confirmación, custodia, evidencia y fuente financiera. Escrituras apagadas. |
 | 08 Finanzas RF024–028 | Pagos, garantías, cartera, caja y facturación locales | 09 bloqueada | Roles, idempotencia y auditoría | Aisladas; escritores y PostgreSQL pendientes | Autoridades de acreditación, resoluciones, cierres, sobrantes y fiscal. Escrituras apagadas. |
 | 09 Mantenimiento RF029–031 | Taller, repuestos, aptitud y mantenimiento | 10 bloqueada | Roles, concurrencia y auditoría | Aisladas; PostgreSQL pendiente | Autoridades para inicio/liberación, hito de aceite, talleres y stock. Escrituras apagadas. |
@@ -41,7 +41,7 @@ flowchart LR
 
 ## Secuencia de aceptación e instalación
 
-1. Inspeccionar e integrar las ramas 04, 05 y 06 con sus responsables y resolver conflictos conscientes.
+1. Tomar como base la integración de Clientes, Tarifas y Reservas registrada en `6fbeb82` y verificar sus contratos en el entorno aislado.
 2. Ejecutar verificaciones previas contra un inventario real autorizado de solo lectura, y preparar una instancia sintética desechable.
 3. Conectar las autoridades y terminar los escritores pendientes de entrega, acreditación, custodia, cobros, ajustes y cargos. Confirmar códigos de auditoría y políticas de retención.
 4. Revisar el orden topológico y aplicar copias de ensayo autorizadas en instancia aislada; probar RLS, rollback, bloqueos, concurrencia y datos históricos.
@@ -64,5 +64,5 @@ Escenarios preparados. Carecen de ejecución integral hasta disponer de autorida
 ## Primera fase de integración de Clientes y Tarifas
 
 - [Auditoría RF y RN](AUDITORIA_MODULOS_04_05.md), [contrato de Reservas](CONTRATO_RESERVAS_INTEGRACION.md), [inventario SQL de solo lectura](verificaciones/00_inventario_integracion.sql) y [escenarios PostgreSQL](pruebas/05_06_enlace_escenarios.md).
-- Orden propuesto: núcleo 01–04 → 05 y 06 en ese orden para conservar la cobertura de auditoría → enlace correctivo de 05/06. En paralelo, Reservas entrega el contrato 07. El núcleo 09, 08 y sus enlaces se coordinan por autoridad y bloqueos, con 10/11 para aptitud y cargos y 12/13 para consumo de hechos. Las dependencias cruzadas se resuelven con enlaces posteriores, ejecutados solo después de validar ambos extremos.
+- El ensayo de los enlaces usa 01–07c → 08 → 09 → 09a → 09b. El enlace correctivo 05/06 conserva su verificación propia. Los pasos 10/11 aportan aptitud y cargos, y 12/13 consumen hechos de esas fuentes. Cada enlace se verifica después de instalar ambos extremos en el entorno aislado.
 - Los escritores de Finanzas quedan condicionados a movimientos acreditables, expediente versionado, políticas confirmadas, autorización y bitácora en la misma transacción. El enlace de Clientes está protegido y requiere verificar catálogos, permisos efectivos y rollback antes de activar las escrituras.

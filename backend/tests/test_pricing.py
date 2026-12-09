@@ -4,6 +4,7 @@ from unittest import TestCase
 from unittest.mock import Mock, call
 from uuid import UUID
 
+from app.models.finance import advance_required
 from app.models.pricing import PricingConflictError, PricingRuleError
 from app.models.user import UserProfile
 from app.schemas.pricing import QuoteInput
@@ -12,6 +13,14 @@ from app.services.pricing_service import PricingService
 
 
 class PricingServiceTests(TestCase):
+    def test_advance_uses_the_next_cent_only_when_needed(self):
+        for total, required in [
+            ("100.00", "30.00"), ("100.01", "30.01"),
+            ("857.25", "257.18"), ("1500.00", "450.00"),
+        ]:
+            with self.subTest(total=total):
+                self.assertEqual(str(advance_required(Decimal(total))), required)
+
     def setUp(self):
         self.repository = Mock()
         self.repository.vehicle_pricing.return_value = {
@@ -65,7 +74,7 @@ class PricingServiceTests(TestCase):
                                    discount_percent=Decimal("10"))
         self.assertEqual(quote.discount, Decimal("95.25"))
         self.assertEqual(quote.total, Decimal("857.25"))
-        self.assertEqual(quote.advance, Decimal("257.175"))
+        self.assertEqual(quote.advance, Decimal("257.18"))
         with self.assertRaises(PricingRuleError):
             self.service.quote(self.quote_input(), actor_id=22, actor_role="billing",
                                discount_percent=Decimal("10.01"))

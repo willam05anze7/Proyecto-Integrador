@@ -24,7 +24,7 @@ export type VehicleModel = Modelo;
 export type VehicleRecord = Vehiculo;
 export type Extra = ExtraTable;
 export type Client = Cliente;
-export type Reservation = Reserva;
+export type Reservation = Reserva & { anticipo_requerido?: number };
 export type Payment = Pago;
 export type Incident = Incidente;
 export type Rental = Alquiler;
@@ -33,7 +33,7 @@ export type Maintenance = Mantenimiento;
 export type Invoice = Factura;
 export type Insurance = Seguro;
 
-export type ReservationView = Reserva & { placa: string };
+export type ReservationView = Reservation & { placa: string };
 export type IncidentView = Incidente & { placa: string };
 export type MaintenanceView = Mantenimiento & { placa: string };
 

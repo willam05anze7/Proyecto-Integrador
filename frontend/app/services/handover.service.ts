@@ -1,6 +1,6 @@
 import { rentals, returns } from "../mocks/operations";
 import { formatDateTime, readLocalDateTime, TIME_ZONE } from "../../lib/format";
-import { calculateAdvance } from "../../lib/advance";
+import { demoBookingAdvance } from "../../lib/advance";
 import { readStored, saveStored } from "./browser-storage";
 import { calculateReturnCharges, readFuel, type ReturnCharges } from "../../lib/return-charges";
 import { getChargeRates } from "./configuration.service";
@@ -73,7 +73,7 @@ async function recordHandover(history: HandoverStore, evidence: Evidence) {
   }
   const payments = (await getPayments()).filter(({ id_reserva }) => id_reserva === evidence.reference);
   const paid = (type: string) => payments.filter(({ tipo_pago }) => tipo_pago === type).reduce((total, item) => total + item.monto, 0);
-  if (paid("adelanto") < calculateAdvance(reservation.costo_total) || paid("garantía") < vehicle.monto_garantia) throw new Error("invalidHandover");
+  if (paid("adelanto") < demoBookingAdvance(reservation) || paid("garantía") < vehicle.monto_garantia) throw new Error("invalidHandover");
   const id = Math.max(0, ...history.rentals.map(({ id_alquiler }) => id_alquiler)) + 1;
   const fecha_alquiler = nowWithoutZone();
   const rental: Rental = { id_alquiler: id, id_reserva: evidence.reference, id_usuario: evidence.userId, id_sucursal: vehicle.id_sucursal,

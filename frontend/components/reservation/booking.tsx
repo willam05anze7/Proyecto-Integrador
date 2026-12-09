@@ -187,7 +187,7 @@ export function Booking({ clientId, plate, channel, initialDates, onSaved }: {
 
   if (saved) return <div className={bookingLayout(channel)}><section className="panel-card narrow stack">
     <h1>{t("Reserva registrada")} #{saved.id_reserva}</h1><p className="status">{t(saved.estado)}</p>
-    {saved.anticipo_requerido && <p>{t("Anticipo requerido")} · {formatMoney(Number(saved.anticipo_requerido))}</p>}
+    {saved.anticipo_requerido && <p>{t("Anticipo requerido")} · {formatMoney(saved.anticipo_requerido)}</p>}
     {saved.vence_anticipo && <p>{t("Plazo de anticipo")} · {formatDateTime(new Date(saved.vence_anticipo))}</p>}
     {channel === "web" && <Link className="button" href="/mis-reservas">{t("Mis reservas")}</Link>}
   </section></div>;

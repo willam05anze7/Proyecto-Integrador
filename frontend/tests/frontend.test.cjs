@@ -12,7 +12,7 @@ require.extensions[".ts"] = (testModule, filename) => {
 const { identifyRole, canAccess, accessLevel, puedeGestionar, modules, permissions } = require("../lib/permissions.ts");
 const { validateDates, isOfAge } = require("../lib/validations.ts");
 const { quoteRental } = require("../lib/quotation.ts");
-const { advanceExpiresAt, advanceIsExpired } = require("../lib/advance.ts");
+const { advanceExpiresAt, advanceIsExpired, calculateAdvance, demoBookingAdvance } = require("../lib/advance.ts");
 const { safeRedirect } = require("../lib/navigation.ts");
 const { filterCatalog, readSearch } = require("../lib/catalog-filters.ts");
 const { isUserProfile, profileRole } = require("../lib/web-auth.ts");
@@ -343,13 +343,21 @@ test("minimum age uses the local birthday", () => {
 test("quotation itemizes the lower weekly rate and excludes the guarantee", () => {
   const quote = quoteRental({ pickup: "2026-12-01T08:00", dropoff: "2026-12-08T08:00",
     day: 100, week: 500, extras: 40, guarantee: 900, season: 50, charges: 20, discount: 10 });
-  assert.deepEqual(quote, { days: 7, base: 500, extras: 40, guarantee: 900, season: 50, charges: 20, discount: 10, total: 600, advance: 150 });
+  assert.deepEqual(quote, { days: 7, base: 500, extras: 40, guarantee: 900, season: 50, charges: 20, discount: 10, total: 600, advance: 180 });
 });
 
 test("only allowed local redirects preserve booking selection", () => {
   assert.equal(safeRedirect("/reservar?placa=4821ABC"), "/reservar?placa=4821ABC");
   assert.equal(safeRedirect("//example.com"), undefined);
   assert.equal(safeRedirect("/\\example.com"), undefined);
+});
+
+test("advance rounds up only fractional cents and preserves booked amounts", () => {
+  for (const [total, required] of [[100, 30], [100.01, 30.01], [857.25, 257.18], [1500, 450]]) {
+    assert.equal(calculateAdvance(total), required);
+  }
+  assert.equal(demoBookingAdvance({ costo_total: 100.01, anticipo_requerido: 30 }), 30);
+  assert.equal(demoBookingAdvance({ costo_total: 400 }), 100);
 });
 
 test("advance expires at the demo deadline", () => {
@@ -383,9 +391,9 @@ test("advance confirms once and prevents a second overlapping confirmation", asy
   const second = await createReservation(booking, dates, []);
   const payment = { metodo_pago: "QR", tipo_pago: "adelanto", concepto: "Adelanto" };
   await assert.rejects(recordPayment({ ...payment, id_reserva: first, monto: 30 }), /advanceTooLow/);
-  await recordPayment({ ...payment, id_reserva: first, monto: 100 });
+  await recordPayment({ ...payment, id_reserva: first, monto: 120 });
   assert.equal(await isVehicleAvailable(booking.id_vehiculo, dates), false);
-  await assert.rejects(recordPayment({ ...payment, id_reserva: second, monto: 100 }), /unavailable/);
+  await assert.rejects(recordPayment({ ...payment, id_reserva: second, monto: 120 }), /unavailable/);
   const remaining = await getReservations();
   assert.equal(remaining.find(({ id_reserva }) => id_reserva === first).estado, "confirmada");
   assert.equal(remaining.find(({ id_reserva }) => id_reserva === second).estado, "pendiente de adelanto");

@@ -5,10 +5,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { Client } = require("pg");
 
-const port = Number(process.env.AUTORUTA_TEST_PG_PORT ?? "55907");
+const port = 55907;
 const database = `autoruta_reservas_${randomUUID().replaceAll("-", "")}`;
 const connect = (name = database, application_name = "reservas_pruebas") =>
-  new Client({ host: "127.0.0.1", port, user: "postgres", database: name, application_name,
+  new Client({ host: "127.0.0.1", port, user: "autoruta_test", database: name, application_name,
     connectionTimeoutMillis: 4000, statement_timeout: 10000 });
 const docs = path.resolve(__dirname, "../..");
 
@@ -32,7 +32,7 @@ async function install(db) {
       tables.delete(name);
     }
   }
-  for (const file of fs.readdirSync(path.join(docs, "migraciones")).filter((name) => /^0(?:[1-7]|7b)_.*\.sql$/.test(name)).sort()) {
+  for (const file of fs.readdirSync(path.join(docs, "migraciones")).filter((name) => /^0(?:[1-7]|7[bc])_.*\.sql$/.test(name)).sort()) {
     await db.query(fs.readFileSync(path.join(docs, "migraciones", file), "utf8"));
   }
 }
@@ -78,6 +78,110 @@ async function installFixturePayments(db) {
   `);
 }
 
+async function verifyFinanceLink(db, reservation) {
+  const guard = /^DO \$\$\nBEGIN\n  RAISE EXCEPTION 'AutoRuta (08|09|09a|09b) bloqueada:[^\n]+\nEND;\n\$\$;$/m;
+  for (const file of ["08_entrega_devolucion.sql", "09_pagos_garantias_facturacion.sql",
+    "09a_enlace_reservas_finanzas.sql", "09b_enlace_reservas_entrega.sql"]) {
+    const sql = fs.readFileSync(path.join(docs, "migraciones", file), "utf8").replaceAll("\r\n", "\n");
+    assert.equal(sql.match(guard)?.[1], file.split("_")[0], `Revisar la protección de instalación de ${file}`);
+    // Solo esta copia en memoria, dentro de la base desechable creada por main.
+    await db.query(sql.replace(guard, ""));
+  }
+
+  const balance = async () => (await db.query(`
+    SELECT public.autoruta_pagos_estado_reserva(id_reserva, vence_anticipo,
+      vence_anticipo + interval '1 hour') AS data
+    FROM public.reserva WHERE id_reserva = $1`, [reservation.id_reserva])).rows[0].data;
+  const payment = async (amount, status, interval) => (await db.query(`
+    INSERT INTO public.pago (id_reserva, concepto, monto, metodo_pago, fecha_pago, tipo_pago,
+      autoruta_actor, autoruta_branch, autoruta_currency, autoruta_accreditation,
+      autoruta_accreditation_source, autoruta_effective_at, autoruta_registered_at)
+    SELECT id_reserva, 'Fixture', $2, 'efectivo', fecha_reserva, 'adelanto', 4, 1, 'BOB', $3,
+      CASE WHEN $3 = 'acreditado' THEN gen_random_uuid() END,
+      coalesce(vence_anticipo - interval '2 minutes' + $4::interval, statement_timestamp()),
+      coalesce(vence_anticipo + $4::interval, statement_timestamp())
+    FROM public.reserva WHERE id_reserva = $1 RETURNING id_pago`,
+    [reservation.id_reserva, amount, status, interval])).rows[0].id_pago;
+
+  assert.equal((await balance()).paid, 0);
+  await payment(100, "registrado", "-1 minute");
+  const timely = await payment(30, "acreditado", null);
+  await assert.rejects(confirmPaid(db, 4, 1, reservation.id_reserva, 99, timely), { code: "RS409" });
+  await db.query("BEGIN");
+  try {
+    assert.equal((await confirmPaid(db, 4, 1, reservation.id_reserva, reservation.revision, timely)).estado, "confirmada");
+  } finally {
+    await db.query("ROLLBACK");
+  }
+  assert.equal((await db.query("SELECT estado FROM public.reserva WHERE id_reserva = $1",
+    [reservation.id_reserva])).rows[0].estado, "pendiente");
+  assert.equal((await confirmPaid(db, 4, 1, reservation.id_reserva, reservation.revision, timely)).estado, "confirmada");
+  assert.equal((await acknowledgePayment(db, reservation.id_reserva, 4)).revision, 2);
+  const candidates = (await db.query(
+    "SELECT public.autoruta_delivery_candidates(3,1,$1,0,10) AS data", [reservation.id_reserva])).rows[0].data;
+  assert.equal(candidates[0].id, reservation.id_reserva);
+  await assert.rejects(db.query(
+    "SELECT public.autoruta_delivery_candidates(3,2,$1,0,10)", [reservation.id_reserva]), { code: "AD404" });
+  await payment(5, "acreditado", "0 minutes");
+  const { rows: [deposit] } = await db.query(`
+    INSERT INTO public.autoruta_guarantee_movement (id_reserva,id_usuario,id_sucursal,nature,
+      amount,currency,method,effective_at,registered_at,accreditation,accreditation_source)
+    SELECT id_reserva,4,1,'aporte',50,'BOB','efectivo',vence_anticipo,vence_anticipo,
+      'acreditado',gen_random_uuid() FROM public.reserva WHERE id_reserva = $1 RETURNING id`, [reservation.id_reserva]);
+  const before = await balance();
+  assert.equal(before.paid, 35);
+  assert.equal(before.timely, 30);
+  assert.equal(before.guarantee, 50);
+  assert.deepEqual(before.advance_references, [`P-${timely}`]);
+  assert.deepEqual(before.deposit_references, [`G-${deposit.id}`]);
+  await db.query(`
+    INSERT INTO public.autoruta_finance_adjustment (operation,id_reserva,id_sucursal,actor,
+      original_payment,original_contribution,source_revision,evidence_id,policy_revision,
+      reason_code,amount,currency,method,effective_at,registered_at)
+    SELECT x.operation,r.id_reserva,1,4,x.payment,x.contribution,r.revision::text,gen_random_uuid(),
+      'fixture','fixture',x.amount,'BOB','efectivo',r.vence_anticipo,r.vence_anticipo
+    FROM public.reserva r CROSS JOIN (VALUES
+      ('refund',$2::integer,NULL::uuid,10),('guarantee_return',NULL::integer,$3::uuid,50)
+    ) x(operation,payment,contribution,amount) WHERE r.id_reserva = $1`,
+    [reservation.id_reserva, timely, deposit.id]);
+  const after = await balance();
+  assert.equal(after.paid, 25);
+  assert.equal(after.timely, 20);
+  assert.equal(after.guarantee, 0);
+  assert.deepEqual(after.deposit_references, []);
+  await db.query(`
+    WITH refund AS (
+      SELECT * FROM public.autoruta_finance_adjustment WHERE original_payment = $1 AND operation = 'refund'
+    ), authorization AS (
+      INSERT INTO public.autoruta_finance_authorization (purpose,id_reserva,id_sucursal,authorizer,
+        source_id,source_revision,policy_revision,reason_code,amount,currency,approved_at)
+      SELECT 'reversal',id_reserva,id_sucursal,3,id,source_revision,policy_revision,'fixture',
+        amount,currency,registered_at FROM refund RETURNING *
+    )
+    INSERT INTO public.autoruta_finance_adjustment (operation,id_reserva,id_sucursal,actor,
+      original_adjustment,source_revision,authorization_id,evidence_id,policy_revision,reason_code,
+      amount,currency,method,effective_at,registered_at)
+    SELECT 'reversal',r.id_reserva,r.id_sucursal,4,r.id,r.source_revision,a.id,gen_random_uuid(),
+      r.policy_revision,'fixture',r.amount,r.currency,r.method,r.effective_at,r.registered_at
+    FROM refund r JOIN authorization a ON a.source_id = r.id`, [timely]);
+  const reversed = await balance();
+  assert.equal(reversed.paid, 35);
+  assert.equal(reversed.timely, 30);
+  assert.equal(reversed.guarantee, 0);
+  const { rows: [rights] } = await db.query(`
+    SELECT has_function_privilege('service_role',
+      'public.autoruta_pagos_estado_reserva(integer,timestamptz,timestamptz)', 'EXECUTE') AS direct`);
+  assert.equal(rights.direct, false);
+  await db.query("SET ROLE service_role");
+  try {
+    await assert.rejects(db.query("SELECT id FROM public.autoruta_guarantee_movement"), { code: "42501" });
+  } finally {
+    await db.query("RESET ROLE");
+  }
+  await payment(1, "no_verificable", "0 minutes");
+  assert.deepEqual(await balance(), { verified: false });
+}
+
 const lookup = async (db, actor, action, values, kind = "cliente") =>
   (await db.query("SELECT public.autoruta_read_reservations($1,$2,$3,$4) AS data", [kind, actor, action, values])).rows[0].data;
 const write = async (db, actor, action, values, kind = "cliente") =>
@@ -94,15 +198,27 @@ async function main() {
   assert.equal(process.env.AUTORUTA_RUN_ISOLATED_TEST, "1", "Confirma el uso del PostgreSQL local desechable");
   const admin = connect("postgres");
   await admin.connect();
-  await admin.query(`
-    DO $$ BEGIN
-      IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon; END IF;
-      IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated; END IF;
-      IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'service_role') THEN CREATE ROLE service_role; END IF;
-    END $$;
-  `);
-  await admin.query(`CREATE DATABASE "${database}"`);
-  await admin.end();
+  try {
+    const { rows: [instance] } = await admin.query(`
+      SELECT current_user AS username, current_setting('listen_addresses') AS listen,
+        current_setting('data_directory') AS data_directory, inet_server_port() AS port,
+        current_setting('autoruta.isolated_test', true) AS marker`);
+    assert.equal(instance.username, "autoruta_test");
+    assert.equal(instance.listen, "127.0.0.1");
+    assert.equal(path.basename(instance.data_directory), "autoruta-pg-55907");
+    assert.equal(instance.port, 55907);
+    assert.equal(instance.marker, "on", "Falta la marca de la instancia aislada");
+    await admin.query(`
+      DO $$ BEGIN
+        IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon; END IF;
+        IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated; END IF;
+        IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'service_role') THEN CREATE ROLE service_role; END IF;
+      END $$;
+    `);
+    await admin.query(`CREATE DATABASE "${database}"`);
+  } finally {
+    await admin.end();
+  }
 
   const a = connect();
   const b = connect(database, "reservas_concurrente");
@@ -110,6 +226,10 @@ async function main() {
   try {
     await install(a);
     await seed(a);
+    const advances = (await a.query(`
+      SELECT array_agg(public.autoruta_bob_advance(total)::text ORDER BY total) AS amounts
+      FROM (VALUES (100.00),(100.01),(857.25),(1500.00)) v(total)`)).rows[0].amounts;
+    assert.deepEqual(advances, ["30.00", "30.01", "257.18", "450.00"]);
     const [{ day }] = (await a.query("SELECT ((now() AT TIME ZONE 'America/La_Paz')::date + 4)::text AS day")).rows;
     const start = `${day}T10:00:00`, end = `${day}T12:00:00`;
     assert.deepEqual(await availability(a, start, end), []);
@@ -179,6 +299,11 @@ async function main() {
       await a.query("COMMIT");
     }
     await collision;
+    if (process.env.AUTORUTA_TEST_FINANCE_LINK === "1") {
+      await verifyFinanceLink(a, created);
+      console.log("PostgreSQL: enlace 09a con el núcleo 09 y movimientos persistidos de ensayo.");
+      return;
+    }
     assert.equal((await write(a, 1, "create", first)).id_reserva, created.id_reserva);
     await assert.rejects(write(a, 1, "create", { ...first, fecha_fin: `${day}T13:00:00` }), { code: "RS409" });
     assert.deepEqual(await availability(a, `${day}T13:59:59`, `${day}T16:00:00`), []);

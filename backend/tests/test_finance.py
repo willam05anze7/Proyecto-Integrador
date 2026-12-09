@@ -60,11 +60,11 @@ class FinanceAmountsTests(TestCase):
         for kind in ("adelanto", "parcial", "final", "cargo"):
             self.assertEqual(RegisterPayment.model_validate(request_data(kind=kind)).kind, kind)
 
-    def test_advance_is_exact_and_keeps_unapproved_fractions(self):
-        self.assertEqual(advance_required(Decimal("100")), Decimal("30"))
-        self.assertEqual(advance_required(Decimal("1.01")), Decimal("0.303"))
-        self.assertEqual(advance_required(Decimal("987654321098765432.1234567891")),
-                         Decimal("296296296329629629.63703703673"))
+    def test_advance_is_charged_in_whole_cents(self):
+        self.assertEqual(advance_required(Decimal("100")), Decimal("30.00"))
+        self.assertEqual(advance_required(Decimal("1.01")), Decimal("0.31"))
+        self.assertEqual(advance_required(Decimal("987654321098765432.12")),
+                         Decimal("296296296329629629.64"))
 
     def test_delivery_reads_only_the_authoritative_revision_and_net_balances(self):
         rpc = Mock()

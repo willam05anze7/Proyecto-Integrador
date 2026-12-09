@@ -148,7 +148,7 @@ function LiveReservation({ record, staffRole, refresh }: { record: Reservation; 
     {current.reembolso_previsto !== null && <p>{t("Reembolso calculado")} · {formatMoney(Number(current.reembolso_previsto))}</p>}
     {current.garantia_a_devolver !== null && <p>{t("Garantía a devolver")} · {formatMoney(Number(current.garantia_a_devolver))}</p>}
     {current.motivo_cancelacion === "anticipo_vencido" && <p>{t("Plazo de anticipo vencido")}</p>}
-    {pending && current.anticipo_requerido && <p>{t("Anticipo requerido")} · {formatMoney(Number(current.anticipo_requerido))}
+    {pending && current.anticipo_requerido && <p>{t("Anticipo requerido")} · {formatMoney(current.anticipo_requerido)}
       {current.vence_anticipo && <> · {formatDateTime(new Date(current.vence_anticipo))}</>}</p>}
     {detail && <dl>
       <dt>{t("Canal")}</dt><dd>{t(detail.canal)}</dd>

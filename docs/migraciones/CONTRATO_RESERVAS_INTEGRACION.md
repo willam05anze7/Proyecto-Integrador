@@ -1,13 +1,13 @@
 ﻿# Contrato de integración · módulo 06 Reservas
 
-La integración consume el módulo del compañero. Este documento define requisitos y nombres propuestos, sin instalar una migración 07 ni crear rutas alternativas de Reservas.
+Reservas está incorporada en Git mediante `6fbeb82`. Los pasos 07 y 07b versionan el expediente y la política. El enlace 09a consume el núcleo financiero 09 después de 07/07b y conserva la API existente. Su ejecución queda pendiente de ensayo PostgreSQL.
 
 | Requisito | Campo o estado | Fuente actual y obligación |
 | --- | --- | --- |
-| RF015–019 | `id_reserva`, `id_cliente`, `id_vehiculo`, `fecha_inicio`, `fecha_fin`, `estado`, `fecha_reserva` | Existen en reserva. Acreditar identidad y estados efectivos con revisión. `id_sucursal_recogida`, `id_sucursal_devolucion` deben persistirse o derivarse de fuente inmutable y autorizada. |
+| RF015–019 | `id_reserva`, `id_cliente`, `id_vehiculo`, `fecha_inicio`, `fecha_fin`, `estado`, `fecha_reserva` | El paso 07 persiste revisión, `id_sucursal_salida`, `id_sucursal_recepcion` y condiciones del expediente. |
 | RN001–005/RN012 | Perfil de conductores autorizado, documentos, emisión de licencia y fecha válida hasta regreso, experiencia | Cliente declara nombre, nacimiento, número y vencimiento; faltan emisión acreditada, documento verificado y asignación de todos los conductores. Una fila de cliente no acredita la lista. |
 | RF017/RN009–011/RN026–027 | `confirmed_price`, `currency`, `terms_version`, extras con cantidades/importes, descuento y autorización, `deposit_required`, plan y km incluidos, política versionada | Tarifas entrega una cotización prospectiva. Reservas congela las condiciones pactadas, sin recalcular desde el catálogo actual. Los extras históricos de reserva son sólo parte de la fuente. |
-| RN006–007 | `advance_required`, `created_at`, `expires_at`, evidencia de acreditación | Fórmula 30% exacto sobre el total confirmado. Vence a las 24 horas de la creación sin adelanto acreditado. Persistir hora efectiva, revisión y evidencia. Política de pago tardío y redondeo requiere autorización. |
+| RN006–007 | `advance_required`, `created_at`, `expires_at`, evidencia de acreditación | Aclaración aprobada durante la integración: mínimo 30%, redondeado hacia arriba solo cuando hay fracción de céntimo. El expediente conserva su importe persistido. El vencimiento sigue a las 24 horas sin adelanto acreditado y requiere hora efectiva, revisión y evidencia. |
 | RF018/RN006 | Confirmación y vencimiento | `autoruta_confirm_paid_reservation(integer,integer,integer,text,integer)` es el contrato de 09. Debe consumir acreditación persistida, validar importe, revisión, ventana, disponibilidad y estado bajo el mismo bloqueo. |
 | RF019/RN018–020 | Cancelación, no presentación, cambio y extensión | Evento inmutable con hora efectiva, estado anterior/nuevo, revisión, actor y referencia. Pagos determina reembolso según la política, sin provocar la transición. |
 | RF015/RN008/RN021/RN030 | Disponibilidad, siguiente reserva, intervalos y bloqueos | Adquirir bloqueo de vehículo antes de confirmar o extender. Respetar disponibilidad, aptitud, conflictos y margen. Consumir la función común de aptitud; una fuente desconocida no autoriza. |
