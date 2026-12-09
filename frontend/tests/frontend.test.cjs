@@ -975,3 +975,49 @@ test("workshop proxy prevents open routing and preserves scoped error responses"
   assert.equal((await PATCH(foreign, params("workshops", "1"))).status, 403);
   assert.equal(fetcher.mock.callCount(), 1);
 });
+
+test("business transport preserves partial and unknown without loading demo data", async (context) => {
+  const { business } = require("../app/services/business.service.ts");
+  const old = process.env.NEXT_PUBLIC_USE_MOCKS;
+  context.after(() => {
+    if (old === undefined) delete process.env.NEXT_PUBLIC_USE_MOCKS;
+    else process.env.NEXT_PUBLIC_USE_MOCKS = old;
+  });
+  process.env.NEXT_PUBLIC_USE_MOCKS = "false";
+  const request = context.mock.method(global, "fetch", async (url, options) => {
+    if (url.includes("reports/")) return Response.json({ partial: true, groups: [{ rows: [{ value: null }] }] });
+    assert.equal(options.method, "POST");
+    return Response.json({ detail: "Blocked" }, { status: 503 });
+  });
+  const report = await business.report("financial", new URLSearchParams({ start: "2026-12-01", end: "2027-01-01" }));
+  assert.equal(report.partial, true);
+  assert.equal(report.groups[0].rows[0].value, null);
+  await assert.rejects(business.read("00000000-0000-0000-0000-000000000001"), { status: 503 });
+  process.env.NEXT_PUBLIC_USE_MOCKS = "true";
+  await assert.rejects(business.unread(), { status: 404 });
+  assert.equal(request.mock.callCount(), 2);
+});
+
+test("business proxy blocks device paths and foreign origin before forwarding", async (context) => {
+  const { NextRequest } = require("next/server");
+  const { GET, POST } = require("../app/api/business/[...segments]/route.ts");
+  const old = process.env.NEXT_PUBLIC_USE_MOCKS;
+  context.after(() => {
+    if (old === undefined) delete process.env.NEXT_PUBLIC_USE_MOCKS;
+    else process.env.NEXT_PUBLIC_USE_MOCKS = old;
+  });
+  process.env.NEXT_PUBLIC_USE_MOCKS = "false";
+  const session = `autoruta_session=s1_${"a".repeat(43)}`;
+  const params = (...segments) => ({ params: Promise.resolve({ segments }) });
+  const fetcher = context.mock.method(global, "fetch", async (url, init) => {
+    assert.equal(init.headers.get("Cookie"), session);
+    assert.equal(new URL(url).pathname, "/api/v1/notifications/unread-count");
+    return Response.json({ detail: "Missing" }, { status: 503 });
+  });
+  const query = new NextRequest("https://web.example.test/api/business/notifications/unread-count", { headers: { Cookie: session } });
+  assert.equal((await GET(query, params("notifications", "devices"))).status, 404);
+  assert.equal((await GET(query, params("notifications", "unread-count"))).status, 503);
+  const post = new NextRequest(query.url, { method: "POST", headers: { Cookie: session, Origin: "https://foreign.example.test" } });
+  assert.equal((await POST(post, params("notifications", "read-all"))).status, 403);
+  assert.equal(fetcher.mock.callCount(), 1);
+});

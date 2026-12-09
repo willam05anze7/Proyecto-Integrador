@@ -9,6 +9,7 @@ import { getSession, signOut, type Session } from "../../app/services/session.se
 import { AuthApiError, recordSessionActivity } from "../../app/services/auth.service";
 import { USE_MOCKS } from "../../app/services/catalog.service";
 import { usePreferences } from "./preferences";
+import { NotificationBell } from "./notification-bell";
 
 export function useSession() {
   const path = usePathname();
@@ -141,6 +142,7 @@ export function SiteShell({ children }: { children: ReactNode }) {
           {session && session.role !== "customer" && <Link href="/panel">{t("Panel")}</Link>}
         </nav>
         <div className="header-actions">
+          {!USE_MOCKS && session && <NotificationBell key={`${session.role}:${session.userId}`} />}
           <select aria-label={t("Idioma")} value={language} onChange={(event) => setLanguage(event.target.value === "en" ? "en" : "es")}>
             <option value="es">ES</option><option value="en">EN</option>
           </select>

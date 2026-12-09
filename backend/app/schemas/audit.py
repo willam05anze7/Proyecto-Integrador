@@ -1,5 +1,6 @@
-from typing import Literal
+from typing import Annotated, Literal
 from datetime import date
+from decimal import Decimal
 from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, Field
@@ -40,6 +41,13 @@ class AuditedValues(BaseModel):
     nombre_accesorio: str | None = None
     activo: bool | None = None
     tipo_documento_vehicular: Literal["impuesto", "revision_tecnica"] | None = None
+    finance_amount: Decimal | None = None
+    finance_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    finance_accreditation: Literal["registrado", "acreditado", "no_verificable"] | None = None
+    finance_kind: str | None = Field(default=None, pattern=r"^[a-z_]{1,40}$")
+    finance_authorizer_id: int | None = None
+    incident_state: Literal["abierto", "cerrado"] | None = None
+    operational_revision: int | None = None
 
 
 class AuditEventResponse(BaseModel):
@@ -52,8 +60,12 @@ class AuditEventResponse(BaseModel):
     actor_id: int | None
     entity_kind: Literal["empleado", "cliente", "sucursal", "telefono_sucursal", "categoria",
                          "vehiculo", "modelo", "accesorio", "seguro", "documento", "rastreador", "traslado",
-                         "alquiler", "contrato", "acta", "devolucion", "cargo", "tarea_limpieza"] | None
-    entity_id: int | UUID | None
+                         "alquiler", "contrato", "acta", "devolucion", "cargo", "tarea_limpieza",
+                         "pago", "movimiento_garantia", "comprobante_financiero", "reembolso",
+                         "deduccion", "devolucion_garantia", "reversion", "liquidacion", "factura",
+                         "credito", "cuenta_por_cobrar", "cierre_caja", "autorizacion_financiera",
+                         "taller", "mantenimiento", "incidente", "repuesto"] | None
+    entity_id: int | UUID | Annotated[str, Field(pattern=r"^(P-[1-9][0-9]{0,9}|G-[a-f0-9-]{36})$")] | None
     before: AuditedValues | None
     after: AuditedValues | None
     changed_fields: list[str] = Field(default_factory=list)
@@ -66,6 +78,9 @@ class AuditFilters(BaseModel):
     until: AwareDatetime | None = None
     actor_id: int | None = Field(default=None, gt=0, le=2147483647)
     actor_kind: Literal["empleado", "cliente"] | None = None
+    branch_id: int | None = Field(default=None, gt=0, le=2147483647)
+    entity_kind: str | None = Field(default=None, pattern=r"^[a-z_]{1,64}$")
+    entity_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9-]{1,40}$")
     action: str | None = Field(default=None, max_length=64, pattern=r"^[a-z_]+$")
     module: str | None = Field(default=None, max_length=32, pattern=r"^[a-z_]+$")
     result: AuditResult | None = None

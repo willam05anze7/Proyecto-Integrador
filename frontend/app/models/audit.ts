@@ -37,7 +37,10 @@ export type AuditEvent = {
   actor_id: number | null;
   entity_kind: "empleado" | "cliente" | "sucursal" | "telefono_sucursal" | "categoria" |
     "vehiculo" | "modelo" | "accesorio" | "seguro" | "documento" | "rastreador" | "traslado" |
-    "alquiler" | "contrato" | "acta" | "devolucion" | "cargo" | "tarea_limpieza" | null;
+    "alquiler" | "contrato" | "acta" | "devolucion" | "cargo" | "tarea_limpieza" |
+    "pago" | "movimiento_garantia" | "comprobante_financiero" | "reembolso" | "deduccion" |
+    "devolucion_garantia" | "reversion" | "liquidacion" | "factura" | "credito" | "cuenta_por_cobrar" |
+    "cierre_caja" | "autorizacion_financiera" | "taller" | "mantenimiento" | "incidente" | "repuesto" | null;
   entity_id: number | string | null;
   before: AuditedValues | null;
   after: AuditedValues | null;

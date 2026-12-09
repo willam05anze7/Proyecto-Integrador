@@ -37,6 +37,9 @@ class Settings:
         self.maintenance_writes_enabled = os.getenv("AUTORUTA_MAINTENANCE_WRITES_ENABLED") == "true"
         self.incident_writes_enabled = os.getenv("AUTORUTA_INCIDENT_WRITES_ENABLED") == "true"
         self.incident_evidence_enabled = os.getenv("AUTORUTA_INCIDENT_EVIDENCE_ENABLED") == "true"
+        self.notification_writes_enabled = os.getenv("AUTORUTA_NOTIFICATION_WRITES_ENABLED") == "true"
+        self.notification_dispatch_enabled = os.getenv("AUTORUTA_NOTIFICATION_DISPATCH_ENABLED") == "true"
+        self.firebase_project = os.getenv("AUTORUTA_FIREBASE_PROJECT", "").strip()
         self.configuration_writes_enabled = os.getenv("AUTORUTA_CONFIGURATION_WRITES_ENABLED") == "true"
         self.fleet_writes_enabled = os.getenv("AUTORUTA_FLEET_WRITES_ENABLED") == "true"
         self.transfer_writes_enabled = os.getenv("AUTORUTA_TRANSFER_WRITES_ENABLED") == "true"

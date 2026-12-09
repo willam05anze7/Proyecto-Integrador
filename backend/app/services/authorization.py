@@ -55,6 +55,10 @@ def profile_role(profile: UserProfile) -> str | None:
 
 def allows(profile: UserProfile, module: str, action: str) -> bool:
     role = profile_role(profile)
+    if module == "notifications":
+        return role is not None and profile.estado.strip().casefold() == "activo" and action in {"read", "mark"}
+    if module == "reports":
+        return role == "owner" and profile.estado.strip().casefold() == "activo" and action == "read"
     if (module, action) == ("incidents", "report") and role == "customer":
         return profile.estado.strip().casefold() == "activo"
     if module in {"workshops", "incidents"}:

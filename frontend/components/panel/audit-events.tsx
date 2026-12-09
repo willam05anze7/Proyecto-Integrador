@@ -12,7 +12,7 @@ const moduleLabels: Record<string, string> = {
   employees: "Empleados", customers: "Clientes", auth: "Autenticación", audit: "Bitácora",
   branches: "Sucursales", categories: "Categorías", fleet: "Flota", handover: "Entrega y devolución",
 };
-const entityLabels = { empleado: "Empleado", cliente: "Cliente", sucursal: "Sucursal",
+const entityLabels: Record<string, string> = { empleado: "Empleado", cliente: "Cliente", sucursal: "Sucursal",
   telefono_sucursal: "Teléfono de sucursal", categoria: "Categoría", vehiculo: "Vehículo", modelo: "Modelo",
   accesorio: "Accesorio", seguro: "Seguro", documento: "Documento", rastreador: "Rastreador", traslado: "Traslado",
   alquiler: "Alquiler", contrato: "Contrato", acta: "Acta", devolucion: "Devolución", cargo: "Cargo", tarea_limpieza: "Tarea de limpieza" };
@@ -52,7 +52,7 @@ export function AuditEvents() {
     for (const [key, value] of values) {
       if (typeof value !== "string" || !value.trim()) continue;
       const date = key === "since" || key === "until";
-      params.set(key, date ? new Date(`${value}T00:00:00`).toISOString() : value.trim());
+      params.set(key, date ? new Date(`${value}T00:00:00-04:00`).toISOString() : value.trim());
     }
     setQuery({ filters: params.toString(), offset: 0 });
   }
@@ -62,6 +62,9 @@ export function AuditEvents() {
       <label>{t("Desde")}<input name="since" type="date" /></label>
       <label>{t("Antes de")}<input name="until" type="date" /></label>
       <label>{t("ID del actor")}<input name="actor_id" type="number" min={1} /></label>
+      <label>{t("Sucursal")}<input name="branch_id" type="number" min={1} /></label>
+      <label>{t("Entidad")}<input name="entity_kind" pattern="[a-z_]+" maxLength={64} /></label>
+      <label>{t("Expediente")}<input name="entity_id" pattern="[A-Za-z0-9\-]+" maxLength={40} /></label>
       <label>{t("Perfil")}<select name="actor_kind"><option value="">{t("Todos")}</option><option value="empleado">{t("Empleado")}</option><option value="cliente">{t("Cliente")}</option></select></label>
       <label>{t("Módulo")}<select name="module"><option value="">{t("Todos")}</option>{Object.entries(moduleLabels).map(([key, label]) => <option value={key} key={key}>{t(label)}</option>)}</select></label>
       <label>{t("Acción")}<select name="action"><option value="">{t("Todas")}</option>{Object.entries(actionLabels).map(([key, label]) => <option value={key} key={key}>{t(label)}</option>)}</select></label>
@@ -79,7 +82,7 @@ export function AuditEvents() {
           <div><dt>{t("Módulo")}</dt><dd>{t(moduleLabels[event.module] ?? event.module)}</dd></div>
           <div><dt>{t("Resultado")}</dt><dd>{t(resultLabels[event.result])}</dd></div>
           <div><dt>{t("Actor")}</dt><dd>{event.actor_kind ? `${t(event.actor_kind === "empleado" ? "Empleado" : "Cliente")} #${event.actor_id}` : "—"}</dd></div>
-          {event.entity_kind && <div><dt>{t("Registro")}</dt><dd>{t(entityLabels[event.entity_kind])} #{event.entity_id}</dd></div>}
+          {event.entity_kind && <div><dt>{t("Registro")}</dt><dd>{t(entityLabels[event.entity_kind] ?? event.entity_kind)} #{event.entity_id}</dd></div>}
           {event.before && <div><dt>{t("Antes")}</dt><dd>{JSON.stringify(event.before)}</dd></div>}
           {event.after && <div><dt>{t("Después")}</dt><dd>{JSON.stringify(event.after)}</dd></div>}
         </dl>

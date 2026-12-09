@@ -18,10 +18,12 @@ class AuditRepository:
         query = self.client.table("autoruta_audit_event").select(
             "id,occurred_at,module,action,result,actor_kind,actor_id,entity_kind,entity_id,before,after,changed_fields"
         )
-        for field in ("actor_id", "actor_kind", "action", "module", "result"):
+        for field in ("actor_id", "actor_kind", "action", "module", "result", "entity_kind", "entity_id"):
             value = getattr(filters, field)
             if value is not None:
                 query = query.eq(field, value)
+        if filters.branch_id is not None:
+            query = query.or_(f"before->>id_sucursal.eq.{filters.branch_id},after->>id_sucursal.eq.{filters.branch_id}")
         if filters.since:
             query = query.gte("occurred_at", filters.since.isoformat())
         if filters.until:

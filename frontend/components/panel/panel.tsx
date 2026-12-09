@@ -90,6 +90,7 @@ function ModuleContent({ session, module }: { session: Session; module: Module }
   if (!USE_MOCKS && module === "workshop") return <><Workshop role={session.role} /><Incidents role={session.role} context="workshop" /></>;
   if (!USE_MOCKS && module === "incidents") return <Incidents role={session.role} context="incidents" />;
   if (!USE_MOCKS && module === "parts") return <RemoteParts role={session.role} />;
+  if (!USE_MOCKS && (module === "decisions" || module === "reports")) return <Decisions mode={module === "reports" && manages ? "report" : "overview"} />;
   if (!USE_MOCKS && module !== "branches" && module !== "fleet") return <p className="notice" role="status">{t("Pendientes de integración")}</p>;
   if (pendingDefinition.has(module)) return <PendingDefinition module={module} />;
   if (module === "decisions" || module === "reports") return <Decisions mode={module === "reports" && manages ? "report" : "overview"} />;
