@@ -4,13 +4,15 @@ import { useCallback, useState, type FormEvent } from "react";
 import type { Client } from "../../app/models/demo";
 import { getClients, saveClient } from "../../app/services/rental.service";
 import { TIME_ZONE } from "../../lib/format";
+import { USE_MOCKS } from "../../app/services/catalog.service";
 import { Access } from "../layout/access";
 import { usePreferences } from "../layout/preferences";
 import { ResourceState } from "../ui/resource-state";
 import { useResource } from "../ui/use-resource";
+import { RemoteCustomerProfile } from "./remote-customers";
 
 export function ProfilePage() {
-  return <Access area="customer">{(session) => <Profile clientId={session.clientId} />}</Access>;
+  return <Access area="customer">{(session) => USE_MOCKS ? <Profile clientId={session.clientId} /> : <RemoteCustomerProfile />}</Access>;
 }
 
 const fields = [

@@ -1,4 +1,4 @@
-﻿const assert = require("node:assert/strict");
+const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const { test } = require("node:test");
 const ts = require("typescript");
@@ -282,15 +282,17 @@ test("Mantenimiento manages workshop and incidents and only consults fleet", () 
   assert.equal(canAccess("maintenance", "incidents", "report"), true);
 });
 
-test("Cajero manages payments and cash and consults four modules", () => {
-  for (const moduleName of ["billing", "invoices", "receivables", "register"]) {
-    assert.equal(puedeGestionar("billing", moduleName), true, moduleName);
+test("Cajero manages payments and cash and consults five modules", () => {
+  for (const moduleId of ["billing", "invoices", "receivables", "register"]) {
+    assert.equal(puedeGestionar("billing", moduleId), true, moduleId);
   }
-  for (const moduleName of ["reservations", "handover", "clients", "incidents"]) {
-    assert.equal(accessLevel("billing", moduleName), "consulta", moduleName);
+  for (const moduleId of ["reservations", "handover", "clients", "incidents", "pricing"]) {
+    assert.equal(accessLevel("billing", moduleId), "consulta", moduleId);
   }
   assert.equal(canAccess("billing", "billing", "discount"), true);
   assert.equal(canAccess("billing", "billing", "fine"), true);
+  assert.equal(canAccess("billing", "pricing", "discount"), true);
+  assert.equal(canAccess("billing", "pricing", "edit"), false);
   assert.equal(accessLevel("billing", "fleet"), "none");
   assert.deepEqual(Object.keys(permissions.customer), []);
   assert.equal(identifyRole("unknown"), undefined);
@@ -1020,4 +1022,30 @@ test("business proxy blocks device paths and foreign origin before forwarding", 
   const post = new NextRequest(query.url, { method: "POST", headers: { Cookie: session, Origin: "https://foreign.example.test" } });
   assert.equal((await POST(post, params("notifications", "read-all"))).status, 403);
   assert.equal(fetcher.mock.callCount(), 1);
+});
+
+test("integrated customer and tariff proxies keep session boundaries and preserve backend errors", async (context) => {
+  const { NextRequest } = require("next/server");
+  const customers = require("../app/api/customers/[[...segments]]/route.ts");
+  const pricing = require("../app/api/pricing/[...segments]/route.ts");
+  const old = process.env.NEXT_PUBLIC_USE_MOCKS;
+  context.after(() => {
+    if (old === undefined) delete process.env.NEXT_PUBLIC_USE_MOCKS;
+    else process.env.NEXT_PUBLIC_USE_MOCKS = old;
+  });
+  process.env.NEXT_PUBLIC_USE_MOCKS = "false";
+  const site = "https://web.example.test";
+  const cookie = `autoruta_session=s1_${"a".repeat(43)}`;
+  const withCookie = { headers: { Cookie: cookie } };
+  const params = (...segments) => ({ params: Promise.resolve({ segments }) });
+  const upstream = context.mock.method(global, "fetch", async (url, options) => {
+    if (new URL(url).pathname === "/api/v1/pricing/options") assert.equal(options.headers.get("Cookie"), null);
+    else assert.equal(options.headers.get("Cookie"), cookie);
+    return Response.json({ detail: "Missing dependency" }, { status: 503 });
+  });
+  assert.equal((await customers.GET(new NextRequest(site + "/api/customers/me", withCookie), params("me"))).status, 503);
+  assert.equal((await customers.GET(new NextRequest(site + "/api/customers/1", withCookie), params("1"))).status, 404);
+  assert.equal((await pricing.GET(new NextRequest(site + "/api/pricing/options", withCookie), params("options"))).status, 503);
+  assert.equal((await pricing.GET(new NextRequest(site + "/api/pricing/discount-requests"), params("discount-requests"))).status, 401);
+  assert.equal(upstream.mock.callCount(), 2);
 });

@@ -6,6 +6,7 @@ import type { Branch, Category, VehicleModel, VehicleRecord } from "../models/de
 import type { Seguro, SucursalHorario, Extra } from "../models/schema";
 import type { PublicVehicle } from "../models/vehicle";
 import { getAccessories, getInsurance } from "./vehicle-extras.service";
+import { requestJson } from "./auth.service";
 
 export const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS !== "false";
 export type CatalogVehicle = Omit<PublicVehicle, "marca" | "modelo" | "categoria" | "sucursal" | "disponibilidad_verificada"> & {
@@ -16,13 +17,30 @@ export type CatalogVehicle = Omit<PublicVehicle, "marca" | "modelo" | "categoria
 
 export async function getCatalogOptions() {
   if (!USE_MOCKS) {
-    const options = await fleetRequest("/catalog/options") as {
+    const [options, pricing] = await Promise.all([
+      fleetRequest("/catalog/options"),
+      requestJson("/api/pricing/options", { cache: "no-store" }),
+    ]) as [unknown, unknown];
+    if (typeof options !== "object" || options === null || typeof pricing !== "object" || pricing === null) {
+      throw new Error("invalidCatalogOptions");
+    }
+    const catalog = options as {
       branches: (Branch & { horarios: SucursalHorario[] })[];
       categories: Pick<Category, "id_categoria" | "nombre">[];
     };
-    return { ...options, hours: options.branches.flatMap((branch) => branch.horarios), extras: [] as Extra[] };
+    const rates = pricing as { extras?: Extra[]; mileage_plans?: unknown[] };
+    if (!Array.isArray(rates.extras) || !Array.isArray(rates.mileage_plans)) throw new Error("invalidPricingOptions");
+    return {
+      ...catalog,
+      hours: catalog.branches.flatMap((branch) => branch.horarios),
+      extras: rates.extras,
+      mileagePlans: rates.mileage_plans,
+    };
   }
-  return { branches: getConfiguration("branches"), categories: getConfiguration("categories"), hours: getConfiguration("hours"), extras: getConfiguration("extras") };
+  return {
+    branches: getConfiguration("branches"), categories: getConfiguration("categories"),
+    hours: getConfiguration("hours"), extras: getConfiguration("extras"), mileagePlans: [],
+  };
 }
 
 export const fleetKey = "auto-card.v2.fleet";

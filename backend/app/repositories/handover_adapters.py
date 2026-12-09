@@ -1,4 +1,5 @@
 from dataclasses import replace
+from datetime import date
 from typing import TypeVar
 from uuid import UUID
 
@@ -6,9 +7,12 @@ from postgrest.exceptions import APIError
 from pydantic import TypeAdapter
 from supabase import Client
 
-from app.models.delivery import CustomerEligibility, PaymentVerification, RentalTerms, ReservationForHandover, VehicleFitness
+from app.models.delivery import (
+    CustomerEligibility, DriverEligibility, PaymentVerification, RentalTerms, ReservationForHandover, VehicleFitness,
+)
 from app.models.rental_return import CleaningRelease, ReturnAuthorization, ReturnChargePolicy, ReturnEvidence, UpcomingReservation
 from app.repositories.finance_repository import FinanceRepository
+from app.repositories.customer_repository import CustomerRepository
 from app.schemas.rental_return import CleaningTask, RentalDetail, RentalView, ReturnFacts
 
 T = TypeVar("T")
@@ -38,7 +42,35 @@ class HandoverAdapters:
         return adapter.validate_python(data) if data is not None else None
 
     def eligibility(self, reservation: ReservationForHandover) -> CustomerEligibility | None:
-        return self._read("customer_eligibility", TypeAdapter(CustomerEligibility), reservation=reservation.id)
+        if reservation.pickup_branch_id != self.branch:
+            return None
+        authoritative = self._read("customer_eligibility", TypeAdapter(CustomerEligibility), reservation=reservation.id)
+        if authoritative is not None:
+            return authoritative if authoritative.customer_id == reservation.customer_id else None
+
+        # The handover service supplies an already scoped reservation. Customer
+        # registration provides declared facts, not a verified driver roster.
+        try:
+            customer = CustomerRepository(self.client).get(reservation.customer_id)
+        except APIError as error:
+            if error.code in {"PGRST202", "PGRST205", "42P01", "42703"}:
+                return None
+            raise
+        if customer is None or customer.id_cliente != reservation.customer_id:
+            return None
+        birth = customer.fecha_nacimiento
+        expires = customer.vencimiento_licencia if customer.numero_licencia else None
+        driver = DriverEligibility(
+            id=customer.id_cliente,
+            birth_date=date.fromisoformat(birth) if isinstance(birth, str) else birth,
+            license_valid_until=date.fromisoformat(expires) if isinstance(expires, str) else expires,
+            identity_verified=None, authorized=None, license_issued_on=None, category_experience_met=None,
+        )
+        return CustomerEligibility(
+            customer_id=customer.id_cliente,
+            unblocked=customer.estado.strip().casefold() == "activo",
+            identity_verified=None, drivers=(driver,), roster_verified=None,
+        )
 
     def confirmed_terms(self, reservation: ReservationForHandover) -> RentalTerms | None:
         return self._read("rental_terms", TypeAdapter(RentalTerms), reservation=reservation.id)

@@ -343,6 +343,19 @@ details[open] summary { margin-bottom: .75rem; }
   border: 1px dashed var(--line); border-radius: .8rem; background: var(--surface);
 }
 .row-editor h3 { font-size: 1.05rem; }
+.pricing-workspace { display: grid; gap: .8rem; min-width: 0; }
+.pricing-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); }
+.pricing-card, .pricing-row {
+  display: grid; gap: .8rem; min-width: 0; padding: clamp(.9rem, 2vw, 1.2rem);
+  border: 1px solid var(--line); border-radius: .9rem; background: var(--surface);
+  box-shadow: 0 4px 14px #30210f0a;
+}
+.pricing-card { align-content: start; }
+.pricing-card h3 { font-size: 1.12rem; }
+.pricing-list { display: grid; gap: .7rem; }
+.pricing-row { background: var(--background); }
+.pricing-editor { padding-top: .8rem; border-top: 1px dashed var(--line); }
+.pricing-workspace .breakdown { margin: 0; }
 .empty-state {
   margin: 0; padding: 1.1rem; border: 1px dashed var(--line);
   border-radius: .8rem; color: var(--muted); text-align: center;
@@ -401,4 +414,5 @@ details[open] summary { margin-bottom: .75rem; }
   .config-actions .button, .config-actions .text-button { flex: 1 1 auto; }
   .panel-tab { flex: 0 0 auto; }
   .detail-list li { align-items: flex-start; }
+  .pricing-grid { grid-template-columns: minmax(0, 1fr); }
 }

@@ -68,6 +68,7 @@ export const matrix: Record<Role, Partial<Record<Group, Access>>> = {
   billing: {
     pagos: "gestiona", caja: "gestiona",
     reservas: "consulta", entrega: "consulta", clientes: "consulta", incidentes: "consulta",
+    tarifas: "consulta",
   },
   customer: {},
 };
@@ -78,7 +79,7 @@ const moduleActions: Record<Module, readonly string[]> = {
   employees: ["read", "create", "assign", "edit", "status"],
   branches: ["read", "edit"],
   fleet: ["read", "create", "edit", "documents", "transfer", "history"],
-  pricing: ["read", "edit", "discount"],
+  pricing: ["read", "edit", "discount", "request_discount", "approve_discount"],
   clients: ["read", "create", "edit", "block", "credit", "license"],
   availability: ["read"],
   reservations: ["read", "create", "edit", "extend", "cancel", "replace", "notify"],
@@ -144,6 +145,12 @@ export function canAccess(role: Role, module: Module, action = "read") {
   if (process.env.NEXT_PUBLIC_USE_MOCKS === "false" && module === "handover" && action === "payment") return false;
   const level = accessLevel(role, module);
   if (level === "none") return false;
+  if (module === "pricing") {
+    if (role === "owner") return moduleActions.pricing.includes(action);
+    if (role === "counter") return action === "read" || action === "request_discount";
+    if (role === "billing") return ["read", "discount", "request_discount"].includes(action);
+    return action === "read";
+  }
   if (level === "consulta") return action === "read";
   return moduleActions[module].includes(action);
 }

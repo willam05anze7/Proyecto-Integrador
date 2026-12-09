@@ -91,3 +91,7 @@ La verificación local aprobó 134 pruebas aisladas de backend y 44 de frontend,
 Confirmar fuentes persistidas y acceso por expediente. Aprobar reglas de crédito intersucursal, conciliación no efectiva y corrección de caja, distribución de garantía entre aportes, deducciones y reversión, registro de reembolsos, facturación empresarial, emisión anterior al cobro, responsables y procedimientos fiscales. Implementar las autoridades, ampliar el neto de custodia y verificar los escritores. La revisión local no cambia archivos de entorno ni ejecuta SQL en Supabase.
 
 Los [escenarios de pago](pruebas/09_finance_concurrencia.sql) y [escenarios para ajustes y cierre](pruebas/09_liquidacion_concurrencia.md) quedan preparados para una instancia local con datos sintéticos. Se debe verificar concurrencia, expiración, autoridad y permisos efectivos, RLS, idempotencia persistente y rollback de auditoría. No se ejecutó PostgreSQL porque no se identificó una instancia local aislada con los contratos instalados. Antes de habilitar, falta también una comprobación completa del flujo en navegador contra esa instancia.
+
+## Interfaces con Clientes y Tarifas
+
+La cotización actual usa el cálculo compartido de adelanto de 30 %. La acreditación sigue vinculada al importe congelado, moneda, vencimiento y revisión entregados por [Reservas](CONTRATO_RESERVAS_INTEGRACION.md). Los datos declarados de Clientes no certifican identidad fiscal ni autorización de crédito. Los escritores financieros y los procedimientos fiscales conservan sus condiciones de habilitación.

@@ -88,3 +88,7 @@ El [guion psql](pruebas/08_rpc_concurrencia.sql) requiere un operador sintético
 - Estas comprobaciones cubren servicios, contratos HTTP y flujos aislados. La instalación, los casos simultáneos, los permisos efectivos de PostgreSQL y el bucket privado quedan pendientes de prueba en la instancia sintética.
 
 Los [borradores de entrega](borradores/08_entrega_integracion.md) y [de devolución](borradores/08_devolucion_integracion.md) detallan los algoritmos y las decisiones pendientes.
+
+## Fuente parcial de Clientes incorporada en la integración final
+
+HandoverAdapters puede consultar los datos declarados de Clientes en la sucursal de recogida. Una licencia vencida o cuenta bloqueada aporta evidencia negativa. La identidad acreditada, la fecha de emisión inicial, la experiencia, la documentación aplicable y los conductores asociados necesitan las fuentes de [Reservas](CONTRATO_RESERVAS_INTEGRACION.md) y de validación documental. La consulta parcial no habilita la confirmación de entrega.

@@ -1,4 +1,4 @@
-# Integración local de AutoRuta · módulos 01 a 03
+# Integración local de AutoRuta
 
 El [borrador del paso 09](borradores/09_pagos_garantias_integracion.md) prepara pagos y garantías del módulo 08. Su instalación sigue bloqueada y el enlace con Entrega depende de los contratos persistidos de Clientes, Tarifas y Reservas.
 
@@ -12,7 +12,7 @@ Las propuestas [12 Notificaciones](12_integracion.md) y [13 Reportes y auditorí
 
 La [guía de integración del módulo 07](08_integracion.md) describe el paso 08 de Entrega y Devolución. Mantiene bloqueada la instalación hasta integrar y verificar las fuentes de Clientes, Tarifas y Reservas (pasos 05–07), Pagos, Flota, Mantenimiento, Incidentes y firma. Incluye el orden de integración, los endpoints, las banderas y las pruebas pendientes. Las verificaciones [previa](verificaciones/08_verificacion_previa.sql) y [posterior](verificaciones/08_verificacion_posterior.sql) son de solo lectura y se prepararon para una instancia sintética autorizada.
 
-Rama de trabajo `feature/backend-auth`, base `fda3a29`. El inventario real de Supabase y el DDL entregado son referencias de compatibilidad. Los cuatro scripts de este directorio sustituyen para la instalación a las propuestas anteriores, que se conservan como antecedentes. El DDL entregado es de contexto. Entre las diferencias verificadas están las restricciones únicas de modelo y horario en la instancia real. No se aplicó SQL ni se modificó Storage.
+Los pasos 01–04 son la base instalada reportada. Los archivos 05 Clientes y 06 Tarifas están disponibles en el repositorio y requieren comprobación de instalación. El paso 07 corresponde al módulo de Reservas en desarrollo. Los pasos 08–13 conservan sus protecciones. El DDL local es una referencia de compatibilidad y requiere confrontarse con el catálogo real.
 
 ## Decisiones del documento oficial 
 
@@ -37,6 +37,8 @@ Rama de trabajo `feature/backend-auth`, base `fda3a29`. El inventario real de Su
 | 2 | [02_seguridad.sql](02_seguridad.sql) | Instala bitácora, controles de acceso, sesiones, actualizaciones administrativas y vinculación de cuentas con triggers. Concede acceso a las RPC en la misma transacción que instala sus dependencias. Comprueba los permisos, la vinculación con Auth y el rol real del administrador. |
 | 3 | [03_configuracion.sql](03_configuracion.sql) | Instala reemplazo transaccional de horarios y escrituras de sucursales, categorías y teléfonos. Verifica el índice de teléfono por sucursal, el control de revisión y la atomicidad de la bitácora. |
 | 4 | [04_flota.sql](04_flota.sql) | Instala escrituras de flota y metadatos de revisión, impuesto y rastreador. Mantiene bloqueadas ambas operaciones de traslado. Comprueba que los IDs se asignan por los mecanismos existentes y que el evento de rastreador identifica el vehículo. |
+| 05 | [05_clientes.sql](05_clientes.sql) | Clientes y licencias. Instalación pendiente de comprobación. |
+| 06 | [06_tarifas.sql](06_tarifas.sql) | Instala precios por categoría, planes de kilometraje, reglas y solicitudes de descuento. Reutiliza `temporada` y `extra`. No ejecutar sin revisión del equipo; prueba las cotizaciones y permisos en una instancia aislada. |
 
 Aplica cada archivo completo con una conexión administrativa autorizada, en el orden de la tabla. Cada paso abre y confirma su transacción. Ejecuta `has_function_privilege` para `anon`, `authenticated` y `service_role`, revisa `prosecdef` y `proconfig` en `pg_proc` para confirmar `search_path` vacío y ejecuta las pruebas aisladas de abajo antes de habilitar cada capacidad. Mantén RLS habilitado en tablas de negocio, auxiliares y `storage.objects`.
 
@@ -81,6 +83,8 @@ Comprueba carga solo por el servidor, lectura pública de las fotos, imposibilid
 - **Recuperación.** Ante un fallo, primero baja las banderas afectadas y revoca las RPC de escritura relacionadas si corresponde. Una transacción de instalación fallida revierte sus cambios. Tras confirmar una instalación, conserva la bitácora, las cuentas nuevas, las referencias de Storage y las restricciones que ya protegen datos. Volver a imponer `NOT NULL` requiere revisar las cuentas creadas. Restaurar un respaldo sustituye cambios posteriores y requiere autorización por separado. Para retirar triggers, coordina con el cierre de altas e invitaciones y trata por separado identidades ya vinculadas. Ninguna reversión genérica borra datos ni objetos.
 
 Las revisiones y propuestas originales siguen como antecedentes. Las pruebas de PostgreSQL, Auth, Storage y coordinación de traslados requieren una instancia aislada autorizada.
+
+El detalle de endpoints, reglas de cálculo, roles y habilitación del módulo 05 está en [modulo05-tarifas.md](../modulo05-tarifas.md).
 
 ## Archivos intervenidos en esta consolidación
 

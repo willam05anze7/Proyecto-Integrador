@@ -3,10 +3,12 @@
 import { useState } from "react";
 import type { Client } from "../../app/models/demo";
 import { getClients } from "../../app/services/rental.service";
+import { USE_MOCKS } from "../../app/services/catalog.service";
 import type { Session } from "../../app/services/session.service";
 import { puedeGestionar } from "../../lib/permissions";
 import { usePreferences } from "../layout/preferences";
 import { ClientForm } from "../reservation/profile";
+import { RemoteCustomerDirectory } from "../reservation/remote-customers";
 import { ResourceState } from "../ui/resource-state";
 import { useResource } from "../ui/use-resource";
 
@@ -17,6 +19,10 @@ const emptyClient: Client = {
 };
 
 export function ClientDirectory({ session }: { session: Session }) {
+  return USE_MOCKS ? <DemoClientDirectory session={session} /> : <RemoteCustomerDirectory />;
+}
+
+function DemoClientDirectory({ session }: { session: Session }) {
   const { t } = usePreferences();
   const resource = useResource(getClients);
   const [search, setSearch] = useState("");

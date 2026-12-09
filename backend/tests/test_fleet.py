@@ -248,6 +248,23 @@ class FleetRepositoryTests(TestCase):
                                   "categoria": {"nombre": "Cat"}, "sucursal": {"nombre": "Centro"}}
         self.assertEqual(VehicleRepository._project(row, False), VEHICLE)
 
+    def test_projection_uses_one_to_one_category_rate_when_present(self):
+        row = asdict(VEHICLE) | {
+            "modelo": {"nombre_modelo": "Modelo", "marca": "Marca"},
+            "categoria": {
+                "nombre": "Cat",
+                "autoruta_tarifa_categoria": {
+                    "tarifa_dia": 155.0,
+                    "tarifa_semana": 900.0,
+                    "tarifa_mes": 3000.0,
+                },
+            },
+            "sucursal": {"nombre": "Centro"},
+        }
+        projected = VehicleRepository._project(row, False)
+        self.assertEqual(projected.tarifa_dia, 155.0)
+        self.assertEqual(projected.tarifa_semana, 900.0)
+
     def test_compensates_sql_rollback_but_not_an_unknown_commit(self):
         client = Mock()
         bucket = client.storage.from_.return_value

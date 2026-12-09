@@ -7,8 +7,8 @@ Este inventario corresponde a la rama local. La matriz distingue implementación
 | 01 Seguridad | Supabase Auth, sesiones, roles y usuarios | 01–02 | Autorización central y auditoría | Integrado en dev según el contexto; suites aisladas | Contrastar sesiones, recuperación, RLS y perfiles en instancia final. |
 | 02 Sucursales RF003 | Configuración y horarios | 03 | Administrador y bitácora | Integrado según el contexto | Inventariar sucursales y políticas de ventana. |
 | 03 Flota RF004–006 | Vehículo, seguros, documentos y traslado | 04 y contratos operativos | Permisos por acción y trazas | Integrado parcialmente según el contexto | Acreditar seguro obligatorio, vínculo de Storage y autoridad de traslados. |
-| 04 Clientes RF013–014 | Implementación del compañero sin inspeccionar | 05 pendiente de revisión | Validar propiedad de identidad y acceso | Estado desconocido | Integrar licencia, identidad, crédito y datos fiscales con pruebas propias. |
-| 05 Tarifas RF017 | Implementación del compañero sin inspeccionar | 06 pendiente de revisión | Validar autorización y versiones | Estado desconocido | Entregar precio y moneda pactados, política de cargos, revisión y temporada. |
+| 04 Clientes RF008–014 | Directorio y perfil propios en modo real. Proyección parcial para Entrega. | 05 en Git. Enlace correctivo bloqueado. | Sesión propia, alcance de sucursal y proyección de auditoría. | Código y pruebas aisladas. Instalación sin verificar. | Evidencia de identidad, antigüedad, conductores y crédito. |
+| 05 Tarifas RF015–016 y RN006 | Catálogo y cotización remota. Adelanto exacto de 30 %. | 06 en Git. Instalación sin verificar. | Acciones y descuentos sujetos a roles. | Código y pruebas aisladas. | Reservas debe congelar precio y moneda. Cargos requieren políticas verificables. |
 | 06 Reservas RF018–019, RF035 | Implementación del compañero sin inspeccionar | 07 pendiente de revisión | Validar actor, sucursal y expediente | Estado desconocido | Entregar revisiones, exclusión mutua por vehículo, fechas, estados y evento transaccional. |
 | 07 Entrega RF020–023 | Entrega, devoluciones, cargos y evidencia locales | 08 bloqueada | Sesión, expediente y bitácora | Aisladas; PostgreSQL/Storage pendientes | Aptitud, confirmación, custodia, evidencia y fuente financiera. Escrituras apagadas. |
 | 08 Finanzas RF024–028 | Pagos, garantías, cartera, caja y facturación locales | 09 bloqueada | Roles, idempotencia y auditoría | Aisladas; escritores y PostgreSQL pendientes | Autoridades de acreditación, resoluciones, cierres, sobrantes y fiscal. Escrituras apagadas. |
@@ -60,3 +60,9 @@ flowchart LR
 | Empresa | Crédito autorizado → reserva/alquiler → obligación → factura consolidada si corresponde → pago → saldo/mora → validación de nuevas reservas → reporte. | Cartera completa y autorización vigente, con moneda y vencimiento verificados. |
 
 Escenarios preparados. Carecen de ejecución integral hasta disponer de autoridades, PostgreSQL aislado, Storage y entorno Firebase aprobados.
+
+## Primera fase de integración de Clientes y Tarifas
+
+- [Auditoría RF y RN](AUDITORIA_MODULOS_04_05.md), [contrato de Reservas](CONTRATO_RESERVAS_INTEGRACION.md), [inventario SQL de solo lectura](verificaciones/00_inventario_integracion.sql) y [escenarios PostgreSQL](pruebas/05_06_enlace_escenarios.md).
+- Orden propuesto: núcleo 01–04 → 05 y 06 en ese orden para conservar la cobertura de auditoría → enlace correctivo de 05/06. En paralelo, Reservas entrega el contrato 07. El núcleo 09, 08 y sus enlaces se coordinan por autoridad y bloqueos, con 10/11 para aptitud y cargos y 12/13 para consumo de hechos. Las dependencias cruzadas se resuelven con enlaces posteriores, ejecutados solo después de validar ambos extremos.
+- Los escritores de Finanzas quedan condicionados a movimientos acreditables, expediente versionado, políticas confirmadas, autorización y bitácora en la misma transacción. El enlace de Clientes está protegido y requiere verificar catálogos, permisos efectivos y rollback antes de activar las escrituras.

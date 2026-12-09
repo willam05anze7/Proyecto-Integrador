@@ -19,7 +19,16 @@ class AuditedSchedule(BaseModel):
 class AuditedValues(BaseModel):
     id_rol: int | None = None
     id_sucursal: int | None = None
-    estado: Literal["activo", "inactivo"] | None = None
+    estado: Literal["activo", "inactivo", "bloqueado"] | None = None
+    estado_solicitud: Literal["pendiente", "aprobada", "rechazada"] | None = None
+    fecha_inicio: date | None = None
+    fecha_fin: date | None = None
+    porcentaje_incremento: Decimal | None = None
+    costo_unitario: Decimal | None = None
+    porcentaje: Decimal | None = None
+    kilometros_diarios: int | None = None
+    costo_diario: Decimal | None = None
+    costo_kilometro_adicional: Decimal | None = None
     nombre_sucursal: str | None = None
     direccion_sucursal: str | None = None
     nombre_categoria: str | None = None
@@ -64,7 +73,8 @@ class AuditEventResponse(BaseModel):
                          "pago", "movimiento_garantia", "comprobante_financiero", "reembolso",
                          "deduccion", "devolucion_garantia", "reversion", "liquidacion", "factura",
                          "credito", "cuenta_por_cobrar", "cierre_caja", "autorizacion_financiera",
-                         "taller", "mantenimiento", "incidente", "repuesto"] | None
+                         "taller", "mantenimiento", "incidente", "repuesto", "tarifa_categoria", "temporada",
+                         "extra", "plan_kilometraje", "regla_descuento", "solicitud_descuento"] | None
     entity_id: int | UUID | Annotated[str, Field(pattern=r"^(P-[1-9][0-9]{0,9}|G-[a-f0-9-]{36})$")] | None
     before: AuditedValues | None
     after: AuditedValues | None

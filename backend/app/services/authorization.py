@@ -22,6 +22,12 @@ PERMISSIONS = {
     ("fleet", "history"): ("empleado", "owner"),
     ("fleet", "documents"): ("empleado", "owner"),
     ("fleet", "transfer"): ("empleado", "owner"),
+    # Módulo de precios (William)
+    ("pricing", "read"): (("empleado", "owner"), ("empleado", "counter"), ("empleado", "billing")),
+    ("pricing", "edit"): ("empleado", "owner"),
+    ("pricing", "discount"): (("empleado", "owner"), ("empleado", "counter"), ("empleado", "billing")),
+    ("pricing", "request_discount"): (("empleado", "counter"), ("empleado", "billing")),
+    ("pricing", "approve_discount"): ("empleado", "owner"),
 }
 
 FINANCE_ROLES = {
@@ -55,39 +61,60 @@ def profile_role(profile: UserProfile) -> str | None:
 
 def allows(profile: UserProfile, module: str, action: str) -> bool:
     role = profile_role(profile)
+    active = profile.estado.strip().casefold() == "activo"
+
     if module == "notifications":
-        return role is not None and profile.estado.strip().casefold() == "activo" and action in {"read", "mark"}
+        return role is not None and active and action in {"read", "mark"}
     if module == "reports":
-        return role == "owner" and profile.estado.strip().casefold() == "activo" and action == "read"
+        return role == "owner" and active and action == "read"
     if (module, action) == ("incidents", "report") and role == "customer":
-        return profile.estado.strip().casefold() == "activo"
+        return active
     if module in {"workshops", "incidents"}:
         return (
-            profile.tipo_perfil == "empleado" and profile.estado.strip().casefold() == "activo"
+            profile.tipo_perfil == "empleado" and active
             and role in OPERATIONS_ROLES.get((module, action), set())
         )
     if module == "finance":
         return (
-            profile.tipo_perfil == "empleado" and profile.estado.strip().casefold() == "activo"
+            profile.tipo_perfil == "empleado" and active
             and role in FINANCE_ROLES.get(action, frozenset())
         )
     if action == "read" and module in {"deliveries", "returns", "operation_evidence"}:
-        return profile.tipo_perfil == "empleado" and profile.estado.strip().casefold() == "activo" and role in {
+        return profile.tipo_perfil == "empleado" and active and role in {
             "owner", "handover",
         }
     if (module, action) == ("cleaning", "read"):
-        return profile.tipo_perfil == "empleado" and profile.estado.strip().casefold() == "activo" and role in {
+        return profile.tipo_perfil == "empleado" and active and role in {
             "owner", "maintenance",
         }
     if (module, action) == ("fleet", "read"):
-        return profile.tipo_perfil == "empleado" and profile.estado.strip().casefold() == "activo" and role in {
+        return profile.tipo_perfil == "empleado" and active and role in {
             "owner", "counter", "maintenance", "handover",
         }
-    return (
-        role is not None
-        and profile.estado.strip().casefold() == "activo"
-        and PERMISSIONS.get((module, action)) == (profile.tipo_perfil, role)
-    )
+
+    # customers.read → Admin, Vendedor, Entrega/recepción, Cajero
+    if (module, action) == ("customers", "read"):
+        return profile.tipo_perfil == "empleado" and active and role in {
+            "owner", "counter", "handover", "billing",
+        }
+
+    # customers.manage → Admin y Vendedor (editar datos y licencia)
+    if (module, action) == ("customers", "manage"):
+        return profile.tipo_perfil == "empleado" and active and role in {
+            "owner", "counter",
+        }
+
+    # customers.status → solo Administrador
+    if (module, action) == ("customers", "status"):
+        return profile.tipo_perfil == "empleado" and active and role == "owner"
+
+    # Lógica general — soporta un solo par o una tupla de pares (múltiples roles)
+    permission = PERMISSIONS.get((module, action))
+    if isinstance(permission, tuple) and permission and isinstance(permission[0], tuple):
+        granted = (profile.tipo_perfil, role) in permission
+    else:
+        granted = permission == (profile.tipo_perfil, role)
+    return role is not None and active and granted
 
 
 def owns_resource(profile: UserProfile, kind: str, owner_id: int) -> bool:
