@@ -72,7 +72,10 @@ class AuthService:
 
     def get_profile(self, token: str) -> UserProfile:
         access = self.sessions.access_token(token) if self.sessions else token
-        identity = self.identity.verify(access)
+        return self.get_access_token_profile(access)
+
+    def get_access_token_profile(self, token: str) -> UserProfile:
+        identity = self.identity.verify(token)
         if not identity.password_authenticated:
             raise InvalidIdentityError()
         if self.access:

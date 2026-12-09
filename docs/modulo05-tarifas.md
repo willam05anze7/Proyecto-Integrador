@@ -14,8 +14,8 @@ Para habilitar escrituras del módulo, configura `AUTORUTA_PRICING_WRITES_ENABLE
 - Cuenta días facturables redondeando hacia arriba las horas parciales. La tarifa semanal equivale a 7 días y la mensual a 30. Un cálculo de programación dinámica escoge la combinación de períodos de menor costo entre las tarifas diaria, semanal y mensual configuradas.
 - Aplica el incremento de la temporada que contiene la fecha de recogida, sobre el subtotal de la tarifa base. Rechaza la cotización si encuentra temporadas superpuestas.
 - Reutiliza el costo unitario de cada extra por unidad reservada. Un plan de kilometraje cobra su tarifa diaria por cada día facturable e incluye los kilómetros diarios multiplicados por esos días; el exceso estimado se cobra por kilómetro.
-- Usa `Decimal` y redondeo monetario a dos decimales (ROUND_HALF_UP). La garantía se informa, pero no se suma al alquiler. El adelanto conserva la regla existente del 25%.
-- El fingerprint de una cotización vincula vehículo, fechas, extras, plan de kilometraje y subtotal a una solicitud de descuento. Si cambia cualquiera de esos datos, se requiere una autorización nueva.
+- Usa `Decimal` y redondeo monetario a dos decimales (ROUND_HALF_UP). La garantía se informa aparte del alquiler. El módulo 06 fija el adelanto real en el 30% del total.
+- El fingerprint de descuentos vincula vehículo, fechas, extras, plan de kilometraje y subtotal. La cotización también devuelve `reservation_fingerprint` para vincular el registro de la reserva a su desglose, garantía y condiciones de kilometraje.
 
 ## Descuentos y roles
 

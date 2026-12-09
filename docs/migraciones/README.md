@@ -1,5 +1,7 @@
 # Integración local de AutoRuta · módulos 01 a 05
 
+El [módulo 06 de Reservas](../modulo06-reservas.md) documenta el paso 07, el orden de bloqueo compartido con Entrega y las dependencias para habilitar las operaciones.
+
 El inventario real de Supabase y el DDL entregado son referencias de compatibilidad. Los pasos 1–4 describen la base anterior de identidades, seguridad, configuración y flota. El paso 5 es el módulo de tarifas de la rama `feature/tarifas`, basada en `dev`; reutiliza temporadas y extras existentes. Las propuestas anteriores se conservan como antecedentes. Entre las diferencias verificadas están las restricciones únicas de modelo y horario en la instancia real. No se aplicó SQL ni se modificó Storage.
 
 ## Decisiones del documento oficial 

@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { WEB_SESSION_COOKIE } from "../../../../lib/web-auth";
-import { requestBackend } from "../../../../lib/web-auth-server";
+import { hasSameOrigin, requestBackend } from "../../../../lib/web-auth-server";
 
 type RouteContext = { params: Promise<{ segments?: string[] }> };
 
@@ -19,7 +19,7 @@ async function forward(request: NextRequest, { params }: RouteContext) {
     return NextResponse.json({ detail: "Ruta no disponible." }, { status: 404, headers });
   }
   const origin = request.headers.get("origin");
-  if (method !== "GET" && origin !== request.nextUrl.origin) {
+  if (method !== "GET" && !hasSameOrigin(request, origin)) {
     return NextResponse.json({ detail: "Origen de la solicitud no autorizado." }, { status: 403, headers });
   }
   if (method !== "GET" && request.headers.get("content-type")?.split(";")[0] !== "application/json") {

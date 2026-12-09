@@ -22,8 +22,8 @@ class CustomerRepository:
 
     def list(self, search: str, estado: str | None, offset: int, limit: int) -> list[CustomerRecord]:
         query = self.client.table("cliente").select(CUSTOMER_COLUMNS)
-        if search:
-            pattern = "%" + search.replace("_", r"\_") + "%"
+        for term in search.split():
+            pattern = "%" + term.replace("_", r"\_") + "%"
             query = query.or_(
                 f'nombre.ilike."{pattern}",'
                 f'apellido.ilike."{pattern}",'

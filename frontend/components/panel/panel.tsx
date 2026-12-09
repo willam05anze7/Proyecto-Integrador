@@ -17,7 +17,7 @@ import { ChargeSettings } from "./charge-settings";
 import { ConfigurationPanel } from "./configuration";
 import { InvoicePanel, ReceivablesPanel } from "./finance";
 import { LateReturns } from "./late-returns";
-import { StaffReservations } from "./reservations";
+import { StaffAvailability, StaffReservations } from "./reservations";
 import { Incidents } from "./incidents";
 import { Workshop } from "./workshop";
 import { ClientDirectory } from "./client-directory";
@@ -76,6 +76,8 @@ function ModuleContent({ session, module }: { session: Session; module: Module }
   const manages = puedeGestionar(session.role, module);
   if (!USE_MOCKS && module === "employees") return <EmployeeDirectory role={session.role} />;
   if (!USE_MOCKS && module === "audit") return <AuditEvents />;
+  if (!USE_MOCKS && module === "reservations") return <StaffReservations role={session.role} />;
+  if (!USE_MOCKS && module === "availability") return <StaffAvailability />;
   if (!USE_MOCKS && module !== "branches" && module !== "fleet" && module !== "pricing") return <p className="notice" role="status">{t("Pendientes de integración")}</p>;
   if (pendingDefinition.has(module)) return <PendingDefinition module={module} />;
   if (module === "decisions" || module === "reports") return <Decisions mode={module === "reports" && manages ? "report" : "overview"} />;

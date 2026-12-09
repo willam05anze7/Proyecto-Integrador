@@ -7,11 +7,13 @@ import type { CatalogVehicle } from "../../app/services/catalog.service";
 import { formatMoney } from "../../lib/format";
 import { usePreferences } from "../layout/preferences";
 
-export function VehicleCard({ vehicle }: { vehicle: CatalogVehicle }) {
+export function VehicleCard({ vehicle, pickup, dropoff }: { vehicle: CatalogVehicle; pickup?: string; dropoff?: string }) {
   const { t } = usePreferences();
   const name = `${vehicle.model.marca} ${vehicle.model.nombre_modelo}`;
+  const dates = pickup && dropoff ? `?${new URLSearchParams({ pickup, dropoff })}` : "";
+  const href = `/catalogo/${encodeURIComponent(vehicle.placa)}${dates}`;
   return <article className="vehicle-card">
-    <Link href={`/catalogo/${encodeURIComponent(vehicle.placa)}`} className="vehicle-photo" aria-label={name}>
+    <Link href={href} className="vehicle-photo" aria-label={name}>
       {vehicle.imagen_url ? <Image src={vehicle.imagen_url} alt={name} fill unoptimized sizes="(max-width: 700px) 100vw, 33vw" />
         : <span className="vehicle-photo-placeholder">{t("Sin foto")}</span>}
     </Link>
@@ -22,7 +24,7 @@ export function VehicleCard({ vehicle }: { vehicle: CatalogVehicle }) {
       <p>{t(fuelLabels[vehicle.tipo_combustible])} · {t(transmissionLabels[vehicle.transmision])}</p>
       <div className="vehicle-bottom">
         <div>{vehicle.tarifa_dia > 0 && <><strong>{formatMoney(vehicle.tarifa_dia)}</strong><small>{t("Por día")}</small></>}</div>
-        <Link className="button secondary" href={`/catalogo/${encodeURIComponent(vehicle.placa)}`}>{t("Ver ficha")}</Link>
+        <Link className="button secondary" href={href}>{t("Ver ficha")}</Link>
       </div>
     </div>
   </article>;

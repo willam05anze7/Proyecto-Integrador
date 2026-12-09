@@ -9,8 +9,8 @@ import { canAccess, canEnterArea, type Module } from "../../lib/permissions";
 import { usePreferences } from "./preferences";
 import { useSession } from "./site-shell";
 
-export function Access({ area, module, children }: {
-  area: "customer" | "staff"; module?: Module; children: (session: Session) => ReactNode;
+export function Access({ area, module, availableInRealMode = false, children }: {
+  area: "customer" | "staff"; module?: Module; availableInRealMode?: boolean; children: (session: Session) => ReactNode;
 }) {
   const { pending, session, failed } = useSession();
   const path = usePathname();
@@ -31,7 +31,7 @@ export function Access({ area, module, children }: {
   if (!session || pending) return <main className="container page"><p role="status">{t("Cargando…")}</p></main>;
   const authorized = canEnterArea(session.role, area) && (!module || canAccess(session.role, module));
   if (!authorized) return <Denied />;
-  if (!USE_MOCKS && area === "customer") {
+  if (!USE_MOCKS && area === "customer" && !availableInRealMode) {
     return <main className="container page">
       <h1>{session.name}</h1>
       <p className="notice" role="status">{t("Pendientes de integración")}</p>

@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { WEB_SESSION_COOKIE } from "../../../../lib/web-auth";
-import { requestBackend } from "../../../../lib/web-auth-server";
+import { hasSameOrigin, requestBackend } from "../../../../lib/web-auth-server";
 
 type Context = { params: Promise<{ segments: string[] }> };
 const integerId = /^[1-9]\d*$/;
@@ -39,7 +39,7 @@ async function forward(request: NextRequest, { params }: Context) {
     return fail(404, "Ruta de tarifas no disponible.");
   }
   const origin = request.headers.get("origin");
-  if (method !== "GET" && origin !== request.nextUrl.origin) {
+  if (method !== "GET" && !hasSameOrigin(request, origin)) {
     return fail(403, "Origen de la solicitud no autorizado.");
   }
   const hasBody = !["GET", "DELETE"].includes(method);
@@ -51,7 +51,7 @@ async function forward(request: NextRequest, { params }: Context) {
     const isPublic = segments[0] === "options" || segments[0] === "quote" && segments[1] !== "staff";
     const token = isPublic ? undefined : request.cookies.get(WEB_SESSION_COOKIE)?.value;
     const upstream = await requestBackend(
-      `/${segments.join("/")}${query}`,
+      `/pricing/${segments.join("/")}${query}`,
       method,
       token,
       origin && method !== "GET"

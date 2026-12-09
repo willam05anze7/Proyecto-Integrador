@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { WEB_SESSION_COOKIE } from "../../../../lib/web-auth";
-import { requestBackend } from "../../../../lib/web-auth-server";
+import { hasSameOrigin, requestBackend } from "../../../../lib/web-auth-server";
 
 const id = /^[1-9]\d{0,9}$/;
 const plate = /^[A-Za-z0-9-]{1,20}$/;
@@ -39,7 +39,7 @@ async function forward(request: NextRequest, { params }: Context) {
   if (process.env.NEXT_PUBLIC_USE_MOCKS !== "false" || !allowed(segments, method)) return failure(404, "Ruta no disponible.");
   const origin = request.headers.get("origin");
   const isImage = segments.at(-1) === "image";
-  if (method !== "GET" && origin !== request.nextUrl.origin) return failure(403, "Origen de la solicitud no autorizado.");
+  if (method !== "GET" && !hasSameOrigin(request, origin)) return failure(403, "Origen de la solicitud no autorizado.");
   const type = request.headers.get("content-type")?.split(";")[0];
   const optionalCompletion = segments.at(-1) === "complete";
   const hasBody = !["GET", "DELETE"].includes(method) && (!optionalCompletion || type === "application/json");

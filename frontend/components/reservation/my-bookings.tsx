@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useState, type FormEvent } from "react";
 import type { ReservationView } from "../../app/models/demo";
 import { canAccess, type Role } from "../../lib/permissions";
-import { getVehicleByPlate, getVehicles, type CatalogVehicle } from "../../app/services/catalog.service";
+import { getVehicleByPlate, getVehicles, USE_MOCKS, type CatalogVehicle } from "../../app/services/catalog.service";
 import { changeReservation, getPayments, getReservationDates, getReservations } from "../../app/services/rental.service";
 import { findSeasonForDate } from "../../app/services/configuration.service";
 import { DEMO_RULES, HOUR_IN_MILLISECONDS } from "../../lib/constants";
@@ -16,9 +16,17 @@ import { usePreferences } from "../layout/preferences";
 import { ResourceState } from "../ui/resource-state";
 import { useResource } from "../ui/use-resource";
 import { IncidentForm } from "./incident-form";
+import { LiveReservations } from "./live-reservations";
 
 export function MyBookingsPage() {
-  return <Access area="customer">{(session) => <MyBookings clientId={session.clientId} />}</Access>;
+  return <Access area="customer" availableInRealMode>{(session) => USE_MOCKS
+    ? <MyBookings clientId={session.clientId} />
+    : <LiveMyBookings />}</Access>;
+}
+
+function LiveMyBookings() {
+  const { t } = usePreferences();
+  return <main className="container page narrow"><h1>{t("Mis reservas")}</h1><LiveReservations /></main>;
 }
 
 function MyBookings({ clientId }: { clientId?: number }) {

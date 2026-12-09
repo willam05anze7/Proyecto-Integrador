@@ -69,7 +69,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
       <h1>{t(registration ? "Crear cuenta" : "Iniciar sesión")}</h1>
       {params.has("expired") && <p role="status">{t("La sesión terminó. Vuelve a iniciar sesión.")}</p>}
       {registered ? <p className="notice" role="status">{t("Si la solicitud puede completarse, recibirás un correo de confirmación.")}</p>
-        : <form onSubmit={(event) => void submit(event)} className={`stack${registration ? "" : " login-form"}`}>
+        : <form method="post" onSubmit={(event) => void submit(event)} className={`stack${registration ? "" : " login-form"}`}>
         {registration && <label>{t(USE_MOCKS ? "Nombre completo" : "Nombre")}<input name="name" autoComplete={USE_MOCKS ? "name" : "given-name"} required minLength={USE_MOCKS ? 2 : 1} maxLength={100} /></label>}
         {registration && !USE_MOCKS && <>
           <label>{t("Apellido")}<input name="apellido" autoComplete="family-name" required maxLength={100} /></label>

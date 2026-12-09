@@ -17,6 +17,26 @@ const { safeRedirect } = require("../lib/navigation.ts");
 const { filterCatalog, readSearch } = require("../lib/catalog-filters.ts");
 const { isUserProfile, profileRole } = require("../lib/web-auth.ts");
 
+test("the local proxy validates the original loopback host when Next normalizes the URL", (context) => {
+  const { NextRequest } = require("next/server");
+  const { hasSameOrigin } = require("../lib/web-auth-server.ts");
+  const previous = process.env.NODE_ENV;
+  context.after(() => {
+    if (previous === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previous;
+  });
+  process.env.NODE_ENV = "development";
+  const request = new NextRequest("http://localhost:3000/api/auth/register", {
+    headers: { Host: "127.0.0.1:3000" },
+  });
+  assert.equal(hasSameOrigin(request, "http://127.0.0.1:3000"), true);
+  assert.equal(hasSameOrigin(request, "http://localhost:3000"), false);
+  assert.equal(hasSameOrigin(request, "http://127.0.0.1:3001"), false);
+  assert.equal(hasSameOrigin(request, "https://external.example.test"), false);
+  process.env.NODE_ENV = "production";
+  assert.equal(hasSameOrigin(request, "http://127.0.0.1:3000"), false);
+});
+
 test("real profiles use the API contract and separate employee and customer roles", () => {
   const profile = { id_perfil: 7, nombre: "Ana", email: "ana@example.test", estado: "activo" };
   const employee = { ...profile, tipo_perfil: "empleado", rol: "Dueño", sucursal: "Sucre" };
@@ -725,4 +745,83 @@ test("the public fleet service preserves failures and does not synthesize availa
   await assert.rejects(getPublicVehicle("AB12"), { status: 503 });
   global.fetch = async () => Response.json({ detail: "No existe." }, { status: 404 });
   assert.equal(await getPublicVehicle("AB12"), undefined);
+});
+
+test("the live reservation proxy rejects foreign origins and preserves payment verification failures", async (context) => {
+  const { NextRequest } = require("next/server");
+  const { POST } = require("../app/api/reservations/[[...segments]]/route.ts");
+  const previous = process.env.NEXT_PUBLIC_USE_MOCKS;
+  const previousFetch = global.fetch;
+  context.after(() => {
+    if (previous === undefined) delete process.env.NEXT_PUBLIC_USE_MOCKS;
+    else process.env.NEXT_PUBLIC_USE_MOCKS = previous;
+    global.fetch = previousFetch;
+  });
+  process.env.NEXT_PUBLIC_USE_MOCKS = "false";
+  const origin = "https://web.example.test";
+  const cookie = "autoruta_session=test.access.token";
+  const params = { params: Promise.resolve({ segments: ["7", "confirm"] }) };
+  let calls = 0;
+  global.fetch = async (url, options) => {
+    calls++;
+    assert.equal(new URL(url).pathname, "/api/v1/reservations/7/confirm");
+    assert.equal(options.headers.get("Cookie"), cookie);
+    assert.deepEqual(JSON.parse(options.body), { revision: 2 });
+    return Response.json({ detail: "Anticipo no verificable." }, { status: 503 });
+  };
+  const confirm = (requestOrigin) => new NextRequest(origin + "/api/reservations/7/confirm", {
+    method: "POST", body: '{"revision":2}', headers: { Cookie: cookie, Origin: requestOrigin, "Content-Type": "application/json" },
+  });
+  assert.equal((await POST(confirm("https://foreign.example.test"), params)).status, 403);
+  const unavailable = await POST(confirm(origin), params);
+  assert.equal(unavailable.status, 503);
+  assert.deepEqual(await unavailable.json(), { detail: "Anticipo no verificable." });
+  process.env.NEXT_PUBLIC_USE_MOCKS = "true";
+  assert.equal((await POST(confirm(origin), params)).status, 404);
+  assert.equal(calls, 1);
+});
+
+test("booking accepts FastAPI decimal quotes and retains the fingerprint", async (context) => {
+  const { getPricingQuote } = require("../app/services/pricing.service.ts");
+  const previousFetch = global.fetch;
+  context.after(() => { global.fetch = previousFetch; });
+  const fingerprint = "a".repeat(64);
+  global.fetch = async () => Response.json({
+    days: 1, base: "120.00", season: "0.00", extras: "0.00", mileage_plan: "0.00",
+    excess_kilometers: "0.00", discount: "0.00", subtotal: "120.00", total: "120.00",
+    guarantee: "100.00", advance: "36.00", lines: [], fingerprint, reservation_fingerprint: "b".repeat(64),
+  });
+  const quote = await getPricingQuote({ id_vehiculo: 1, fecha_inicio: "2099-01-01T08:00", fecha_fin: "2099-01-02T08:00" });
+  assert.equal(quote.advance, 36);
+  assert.equal(quote.fingerprint, fingerprint);
+  assert.equal(quote.reservation_fingerprint, "b".repeat(64));
+});
+
+test("the reservation proxy forwards an approved terms document larger than a normal reservation request", async (context) => {
+  const { NextRequest } = require("next/server");
+  const { POST } = require("../app/api/reservations/[[...segments]]/route.ts");
+  const previous = process.env.NEXT_PUBLIC_USE_MOCKS;
+  const previousFetch = global.fetch;
+  context.after(() => {
+    if (previous === undefined) delete process.env.NEXT_PUBLIC_USE_MOCKS;
+    else process.env.NEXT_PUBLIC_USE_MOCKS = previous;
+    global.fetch = previousFetch;
+  });
+  process.env.NEXT_PUBLIC_USE_MOCKS = "false";
+  const origin = "https://web.example.test";
+  const cookie = "autoruta_session=test.access.token";
+  const terms = { version: "2026-12", text: "Cláusula de alquiler.\n".repeat(500) };
+  global.fetch = async (url, options) => {
+    assert.equal(new URL(url).pathname, "/api/v1/reservations/terms");
+    assert.equal(options.headers.get("Cookie"), cookie);
+    assert.deepEqual(JSON.parse(options.body), terms);
+    return Response.json(terms, { status: 201 });
+  };
+  const request = new NextRequest(origin + "/api/reservations/terms", {
+    method: "POST", body: JSON.stringify(terms),
+    headers: { Cookie: cookie, Origin: origin, "Content-Type": "application/json" },
+  });
+  const response = await POST(request, { params: Promise.resolve({ segments: ["terms"] }) });
+  assert.equal(response.status, 201);
+  assert.deepEqual(await response.json(), terms);
 });

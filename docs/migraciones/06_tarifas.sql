@@ -71,7 +71,18 @@ ALTER TABLE public.autoruta_audit_event ADD CONSTRAINT autoruta_audit_event_enti
   CHECK (entity_kind IN ('empleado', 'cliente', 'sucursal', 'telefono_sucursal', 'categoria',
     'modelo', 'vehiculo', 'seguro', 'accesorio', 'documento', 'rastreador', 'traslado',
     'tarifa_categoria', 'temporada', 'extra', 'plan_kilometraje', 'regla_descuento', 'solicitud_descuento'));
-ALTER TABLE public.autoruta_audit_event DROP CONSTRAINT autoruta_audit_event_entity_id_check;
+DO $$
+DECLARE
+  original name;
+BEGIN
+  -- PostgreSQL puede dar un nombre de tabla al CHECK del paso 02 porque usa dos columnas.
+  SELECT conname INTO STRICT original
+  FROM pg_constraint
+  WHERE conrelid = 'public.autoruta_audit_event'::regclass AND contype = 'c'
+    AND pg_get_constraintdef(oid) LIKE '%CASE%entity_id ~%';
+  EXECUTE format('ALTER TABLE public.autoruta_audit_event DROP CONSTRAINT %I', original);
+END;
+$$;
 ALTER TABLE public.autoruta_audit_event ADD CONSTRAINT autoruta_audit_event_entity_id_check CHECK (
   CASE WHEN entity_kind IN ('documento', 'plan_kilometraje', 'regla_descuento', 'solicitud_descuento')
     THEN entity_id ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'

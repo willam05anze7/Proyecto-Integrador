@@ -20,6 +20,7 @@ ZERO = Decimal("0.00")
 LA_PAZ = ZoneInfo("America/La_Paz")
 WEEK_DAYS = 7
 MONTH_DAYS = 30
+ADVANCE_RATE = Decimal("0.30")
 
 
 def money(value: Decimal) -> Decimal:
@@ -61,7 +62,7 @@ class PricingService:
 
     def quote(self, values: QuoteInput, actor_id: int | None = None, actor_role: str | None = None,
               discount_percent: Decimal = ZERO, discount_rule_id: UUID | None = None,
-              discount_request_id: UUID | None = None) -> RentalQuote:
+              discount_request_id: UUID | None = None, young_driver_daily: Decimal = ZERO) -> RentalQuote:
         selected_discounts = sum((
             discount_percent != ZERO,
             discount_rule_id is not None,
@@ -69,7 +70,7 @@ class PricingService:
         ))
         if selected_discounts > 1:
             raise PricingRuleError("Usa una sola modalidad de descuento.")
-        basis = self._quote_basis(values)
+        basis = self._quote_basis(values, young_driver_daily)
         percentage = discount_percent
         if discount_rule_id is not None:
             if actor_id is None:
@@ -105,10 +106,14 @@ class PricingService:
             days=basis.days, base=basis.base, season=basis.season, extras=basis.extras,
             mileage_plan=basis.mileage_plan, excess_kilometers=basis.excess_kilometers,
             discount=discount, subtotal=basis.subtotal, total=total,
-            guarantee=basis.guarantee, advance=money(total * Decimal("0.25")),
+            guarantee=basis.guarantee, advance=money(total * ADVANCE_RATE),
             season_name=basis.season_name, mileage_plan_name=basis.mileage_plan_name,
             lines=basis.lines, fingerprint=basis.fingerprint,
             discount_request_id=discount_request_id,
+            season_id=basis.season_id,
+            daily_km=basis.daily_km, excess_km_rate=basis.excess_km_rate,
+            reservation_fingerprint=basis.reservation_fingerprint,
+            charges=basis.charges,
         )
 
     def request_discount(self, actor_id: int, actor_role: str, values: QuoteInput,
@@ -131,7 +136,7 @@ class PricingService:
             pending_only=pending_only,
         )
 
-    def _quote_basis(self, values: QuoteInput) -> RentalQuote:
+    def _quote_basis(self, values: QuoteInput, young_driver_daily: Decimal = ZERO) -> RentalQuote:
         vehicle = self.repository.vehicle_pricing(values.id_vehiculo)
         if vehicle is None:
             raise PricingNotFoundError()
@@ -158,10 +163,12 @@ class PricingService:
         if len(season_rows) > 1:
             raise PricingConflictError("Hay temporadas superpuestas; revisa la configuración.")
         season_name = None
+        season_id = None
         season_amount = ZERO
         if season_rows:
             season = season_rows[0]
             season_name = season["nombre"]
+            season_id = season.get("id_temporada")
             season_amount = money(base * decimal_value(season["porcentaje_incremento"]) / Decimal("100"))
 
         selected_ids = [item.id_extra for item in values.extras]
@@ -175,31 +182,38 @@ class PricingService:
             unit = money(decimal_value(row["costo_unitario"]))
             line_total = money(unit * requested.cantidad)
             extra_total += line_total
-            lines.append(QuoteLine(row["nombre"], requested.cantidad, unit, line_total))
+            lines.append(QuoteLine(row["nombre"], requested.cantidad, unit, line_total, requested.id_extra))
 
         mileage_total = ZERO
         excess_kilometers = ZERO
         mileage_name = None
+        daily_km = None
+        excess_km_rate = None
         if values.id_plan_kilometraje:
             plan = self.repository.mileage_plan(values.id_plan_kilometraje)
             if plan is None:
                 raise PricingNotFoundError()
             mileage_name = plan["nombre"]
             mileage_total = money(decimal_value(plan["costo_diario"]) * days)
-            included = int(plan["kilometros_diarios"]) * days
+            daily_km = int(plan["kilometros_diarios"])
+            excess_km_rate = decimal_value(plan["costo_kilometro_adicional"])
+            included = daily_km * days
             extra_km = max(0, values.kilometros_estimados - included)
-            excess_kilometers = money(decimal_value(plan["costo_kilometro_adicional"]) * extra_km)
+            excess_kilometers = money(excess_km_rate * extra_km)
             if extra_km:
                 lines.append(QuoteLine(
                     "Kilómetros adicionales", extra_km,
-                    money(decimal_value(plan["costo_kilometro_adicional"])), excess_kilometers,
+                    money(excess_km_rate), excess_kilometers,
                 ))
             lines.append(QuoteLine(
                 f"Plan de kilometraje: {mileage_name}", days,
                 money(decimal_value(plan["costo_diario"])), mileage_total,
             ))
 
-        subtotal = money(base + season_amount + extra_total + mileage_total + excess_kilometers)
+        driver_charge = money(young_driver_daily * days)
+        if driver_charge > 0:
+            lines.append(QuoteLine("Conductor joven", days, young_driver_daily, driver_charge))
+        subtotal = money(base + season_amount + extra_total + mileage_total + excess_kilometers + driver_charge)
         canonical = {
             "vehiculo": values.id_vehiculo,
             "inicio": start.isoformat(timespec="seconds"),
@@ -213,12 +227,31 @@ class PricingService:
         fingerprint = hashlib.sha256(
             json.dumps(canonical, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode("utf-8")
         ).hexdigest()
+        reservation_details = {
+            "cotizacion": fingerprint,
+            "base": str(money(base)),
+            "temporada": season_id,
+            "recargo_temporada": str(season_amount),
+            "garantia": str(money(decimal_value(vehicle["monto_garantia"]))),
+            "km_diarios": daily_km,
+            "costo_km_adicional": str(excess_km_rate) if excess_km_rate is not None else None,
+            "desglose": [
+                (line.extra_id, line.name, str(line.unit_price), str(line.total))
+                for line in sorted(lines, key=lambda line: (line.extra_id or 0, line.name))
+            ],
+        }
+        reservation_fingerprint = hashlib.sha256(
+            json.dumps(reservation_details, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
         return RentalQuote(
             days=days, base=money(base), season=season_amount, extras=money(extra_total),
             mileage_plan=mileage_total, excess_kilometers=excess_kilometers, discount=ZERO,
             subtotal=subtotal, total=subtotal, guarantee=money(decimal_value(vehicle["monto_garantia"])),
             advance=ZERO, season_name=season_name, mileage_plan_name=mileage_name,
-            lines=tuple(lines), fingerprint=fingerprint,
+            lines=tuple(lines), fingerprint=fingerprint, season_id=season_id,
+            daily_km=daily_km, excess_km_rate=excess_km_rate,
+            reservation_fingerprint=reservation_fingerprint,
+            charges=driver_charge,
         )
 
     @staticmethod
