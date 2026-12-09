@@ -35,7 +35,7 @@ test("the local proxy validates the original loopback host when Next normalizes 
   assert.equal(hasSameOrigin(request, "https://external.example.test"), false);
   process.env.NODE_ENV = "production";
   assert.equal(hasSameOrigin(request, "http://127.0.0.1:3000"), false);
-
+});
 
 test("remote operations read candidate and rental contracts and preserve backend outages", async (context) => {
   const { remoteOperations } = require("../app/services/remote-operations.service.ts");
