@@ -9,6 +9,11 @@ export type MovementIntent = Intent & {
   amount: Money; currency: string; method: Method; effective_at: string; reference?: string;
 };
 export type PaymentIntent = MovementIntent & { kind: PaymentKind; charge_id?: string };
+export type AccreditAdvance = Intent & { evidence_pdf?: string };
+type AccreditationReceipt = {
+  payment_id: number; receipt_number: string; amount: Money; currency: string;
+  reservation_confirmed: true;
+};
 type Receipt = {
   receipt_number: string; amount: Money; currency: string; method: Method;
   effective_at: string; registered_at: string;
@@ -106,6 +111,14 @@ async function request<T>(path: string, body?: object, list = false): Promise<T>
     throw new FinancialRequestError(503);
   }
   validateMoneyFields(value);
+  if (body && path.endsWith("/accreditation")) {
+    const receipt = value as Partial<AccreditationReceipt>;
+    if (receipt.reservation_confirmed !== true || typeof receipt.payment_id !== "number" ||
+        typeof receipt.receipt_number !== "string" || !receipt.receipt_number.startsWith("AC-") ||
+        typeof receipt.amount !== "string" || receipt.currency !== "BOB") {
+      throw new FinancialRequestError(503);
+    }
+  }
   if (body && /\/(?:payments|movements)$/.test(path)) {
     const receipt = value as Partial<PaymentReceipt & GuaranteeMovement>;
     if (typeof receipt.receipt_number !== "string" || !receipt.receipt_number ||
@@ -129,6 +142,8 @@ export const remoteFinance = {
   summary: (id: number) => request<ReservationSummary>(`reservations/${id}/finance-summary`),
   payments: (id: number, offset = 0) => list<PaymentReceipt>(`reservations/${id}/payments`, offset),
   recordPayment: (id: number, body: PaymentIntent) => request<PaymentReceipt>(`reservations/${id}/payments`, body),
+  accreditAdvance: (id: number, payment: number, body: AccreditAdvance) =>
+    request<AccreditationReceipt>(`reservations/${id}/payments/${payment}/accreditation`, body),
   receipt: (id: number) => request<PaymentReceipt>(`payments/${id}/receipt`),
   guarantee: (id: number) => request<GuaranteeBalance>(`reservations/${id}/guarantee`),
   movements: (id: number, offset = 0) => list<GuaranteeMovement>(`reservations/${id}/guarantee/movements`, offset),

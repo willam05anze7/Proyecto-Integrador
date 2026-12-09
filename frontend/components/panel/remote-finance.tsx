@@ -3,7 +3,7 @@
 import { useCallback, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   FinancialRequestError, methods, paymentKinds, remoteFinance,
-  type GuaranteeMovement, type Method, type MovementIntent, type PaymentKind, type PaymentReceipt,
+  type AccreditAdvance, type GuaranteeMovement, type Method, type MovementIntent, type PaymentKind, type PaymentReceipt,
 } from "../../app/services/remote-finance.service";
 import type { Role } from "../../lib/permissions";
 import { usePreferences } from "../layout/preferences";
@@ -88,7 +88,63 @@ function GuaranteeHistory({ id }: { id: number }) {
 
 type Submission = { reservation: number; body: MovementIntent; kind: PaymentKind | "guarantee"; charge?: string };
 
-function MovementForm({ id, permittedGuarantee, changeRecord }: { id: number; permittedGuarantee: boolean; changeRecord: () => void }) {
+function AdvanceAccreditation({ id, revision, onAccredited }: { id: number; revision: string; onAccredited: () => void }) {
+  const { t } = usePreferences();
+  const pending = useRef<{ payment: number; body: AccreditAdvance } | undefined>(undefined);
+  const sending = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<unknown>();
+  const [receipt, setReceipt] = useState("");
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (sending.current) return;
+    const data = new FormData(event.currentTarget);
+    sending.current = true;
+    setBusy(true);
+    setFailure(undefined);
+    try {
+      if (!pending.current) {
+        const file = data.get("evidence");
+        let evidence: string | undefined;
+        if (file instanceof File && file.size) {
+          if (file.size > 131072) throw new FinancialRequestError(413);
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          evidence = btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(""));
+        }
+        pending.current = { payment: Number(data.get("payment")), body: {
+          expected_revision: revision, idempotency_key: crypto.randomUUID(), evidence_pdf: evidence,
+        } };
+      }
+      const result = await remoteFinance.accreditAdvance(id, pending.current.payment, pending.current.body);
+      setReceipt(result.receipt_number);
+      pending.current = undefined;
+      onAccredited();
+    } catch (reason) {
+      setFailure(reason);
+      if (reason instanceof FinancialRequestError && reason.status < 500) pending.current = undefined;
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+  }
+
+  if (receipt) return <p role="status">{t("Adelanto acreditado")} · {receipt}</p>;
+  return <form className="stack" onSubmit={submit}>
+    <fieldset className="field-grid" disabled={busy || !!pending.current}>
+      <label>{t("Identificador del pago")}<input name="payment" type="number" min={1} max={2147483647} required /></label>
+      <label>{t("Comprobante PDF para tarjeta, transferencia o QR (máximo 128 KiB)")}
+        <input name="evidence" type="file" accept="application/pdf,.pdf" /></label>
+      <label><input type="checkbox" required /> {t("Verifiqué el efectivo recibido o la conciliación del pago.")}</label>
+    </fieldset>
+    <button className="button" disabled={busy}>{t(pending.current ? "Reintentar" : "Acreditar adelanto")}</button>
+    {failure !== undefined && <Failure reason={failure} />}
+  </form>;
+}
+
+function MovementForm({ id, permittedGuarantee, cashier, changeRecord }: {
+  id: number; permittedGuarantee: boolean; cashier: boolean; changeRecord: () => void;
+}) {
   const { t } = usePreferences();
   const load = useCallback(() => remoteFinance.summary(id), [id]);
   const resource = useResource(load);
@@ -98,6 +154,7 @@ function MovementForm({ id, permittedGuarantee, changeRecord }: { id: number; pe
   const [failure, setFailure] = useState<unknown>();
   const busy = useRef(false);
   const [sending, setSending] = useState(false);
+  const [accreditationCompleted, setAccreditationCompleted] = useState(false);
 
   async function send(submission: Submission) {
     if (busy.current) return;
@@ -165,6 +222,11 @@ function MovementForm({ id, permittedGuarantee, changeRecord }: { id: number; pe
     {summary && !summary.writes_enabled && <p className="notice">{t("El registro financiero está deshabilitado.")}</p>}
     {failure !== undefined && <Failure reason={failure} retry={pending ? () => void send(pending) : undefined} />}
     {pending && <p role="status">{t("Conserva esta pantalla para reintentar con la misma clave.")}</p>}
+    {cashier && summary?.writes_enabled && (summary.state === "pendiente" || accreditationCompleted) &&
+      <AdvanceAccreditation id={id} revision={summary.revision} onAccredited={() => {
+        setAccreditationCompleted(true);
+        resource.retry();
+      }} />}
     {receipt && <p role="status">{receipt.receipt_number} · {receipt.amount} {receipt.currency} · {t(labels[receipt.accreditation])}{" "}
       <button className="button secondary" onClick={() => setReceipt(undefined)}>{t("Nuevo movimiento")}</button></p>}
     {!pending && !sending && <button className="button secondary" onClick={changeRecord}>{t("Cambiar reserva")}</button>}
@@ -220,7 +282,7 @@ export function RemotePayments({ role }: { role: Role }) {
         <label>{t("Reserva")}<input type="number" min={1} max={2147483647} required name="reservation" /></label>
         <button className="button">{t("Consultar")}</button>
       </form>}
-      {record && <MovementForm id={record} permittedGuarantee={role !== "handover"} changeRecord={() => setRecord(undefined)} />}
+      {record && <MovementForm id={record} cashier={role === "billing"} permittedGuarantee={role !== "handover"} changeRecord={() => setRecord(undefined)} />}
     </section>}
     {canRead && <>
       <ById label="Reserva">{(id) => <div key={id} className="stack">

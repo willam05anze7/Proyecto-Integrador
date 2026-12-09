@@ -1,6 +1,6 @@
 from app.models.user import UserProfile
 from app.repositories.finance_repository import FinanceStore
-from app.schemas.finance import GuaranteeBalance, GuaranteeMovement, PaymentReceipt, RegisterGuarantee, RegisterPayment
+from app.schemas.finance import AccreditAdvance, AccreditationReceipt, GuaranteeBalance, GuaranteeMovement, PaymentReceipt, RegisterGuarantee, RegisterPayment
 
 
 class FinanceNotFound(Exception):
@@ -26,6 +26,9 @@ class FinanceService:
 
     def receipt(self, actor: UserProfile, payment: int) -> PaymentReceipt:
         return self.store.receipt(*self._scope(actor), payment)
+
+    def accredit_advance(self, actor: UserProfile, reservation: int, payment: int, request: AccreditAdvance) -> AccreditationReceipt:
+        return self.store.accredit_advance(*self._scope(actor), reservation, payment, request)
 
     def record_payment(self, actor: UserProfile, reservation: int, request: RegisterPayment) -> PaymentReceipt:
         scope = self._scope(actor)

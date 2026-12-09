@@ -7,7 +7,7 @@ const read = new RegExp(
   `^(?:reservations/${record}/(?:payments|finance-summary|guarantee(?:/movements)?)|payments/${record}/(?:receipt|refunds|refund-entitlement)|rentals/${record}/settlement|invoices(?:/${record})?|receivables|cash-closings)$`,
 );
 const write = new RegExp(
-  `^(?:reservations/${record}/(?:payments|guarantee/(?:movements|deductions|refunds))|payments/${record}/refunds|rentals/${record}/settlement|invoices|cash-closings)$`,
+  `^(?:reservations/${record}/(?:payments(?:/${record}/accreditation)?|guarantee/(?:movements|deductions|refunds))|payments/${record}/refunds|rentals/${record}/settlement|invoices|cash-closings)$`,
 );
 type Context = { params: Promise<{ segments: string[] }> };
 
@@ -29,7 +29,7 @@ async function forward(request: NextRequest, { params }: Context) {
   const contentType = request.headers.get("content-type")?.split(";")[0];
   if (method === "POST" && contentType !== "application/json") return fail(415, "formato_no_admitido");
   try {
-    const body = method === "POST" ? await boundedBody(request.body, 16 * 1024) : undefined;
+    const body = method === "POST" ? await boundedBody(request.body, path.endsWith("/accreditation") ? 176 * 1024 : 16 * 1024) : undefined;
     if (body === null) return fail(413, "solicitud_demasiado_grande");
     const query = method === "GET" ? request.nextUrl.search : "";
     const result = await requestBackend(`/${path}${query}`, method, token,

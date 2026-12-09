@@ -65,6 +65,28 @@ class RegisterGuarantee(MovementInput):
     """Only deposits are accepted in this phase."""
 
 
+class AccreditAdvance(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    expected_revision: Revision
+    idempotency_key: UUID
+    evidence_pdf: Annotated[str, StringConstraints(max_length=174764, pattern=r"^[A-Za-z0-9+/]+={0,2}$")] | None = None
+
+
+class AccreditationReceipt(BaseModel):
+    payment_id: Identifier
+    reservation_id: Identifier
+    receipt_number: str
+    actor_id: Identifier
+    branch_id: Identifier
+    amount: PositiveMoney
+    currency: Currency
+    method: PaymentMethod
+    effective_at: AwareDatetime
+    accredited_at: AwareDatetime
+    reservation_confirmed: Literal[True]
+
+
 class MovementView(BaseModel):
     reservation_id: Identifier
     actor_id: Identifier

@@ -4,11 +4,12 @@ from pydantic import TypeAdapter
 from supabase import Client
 
 from app.models.delivery import PaymentVerification
-from app.schemas.finance import GuaranteeBalance, GuaranteeMovement, PaymentReceipt, RegisterGuarantee, RegisterPayment
+from app.schemas.finance import AccreditAdvance, AccreditationReceipt, GuaranteeBalance, GuaranteeMovement, PaymentReceipt, RegisterGuarantee, RegisterPayment
 from app.schemas.workshop_incidents import IncidentFinancialSource
 
 
 class FinanceStore(Protocol):
+    def accredit_advance(self, actor: int, branch: int, reservation: int, payment: int, request: AccreditAdvance) -> AccreditationReceipt: ...
     def payments(self, actor: int, branch: int, reservation: int, offset: int, limit: int) -> list[PaymentReceipt]: ...
     def receipt(self, actor: int, branch: int, payment: int) -> PaymentReceipt: ...
     def record_payment(self, actor: int, branch: int, reservation: int, request: RegisterPayment) -> PaymentReceipt: ...
@@ -32,6 +33,12 @@ class FinanceRepository:
 
     def receipt(self, actor: int, branch: int, payment: int) -> PaymentReceipt:
         return PaymentReceipt.model_validate(self._call("autoruta_payment_receipt", actor, branch, p_payment=payment))
+
+    def accredit_advance(self, actor: int, branch: int, reservation: int, payment: int, request: AccreditAdvance) -> AccreditationReceipt:
+        return AccreditationReceipt.model_validate(self._call(
+            "autoruta_accredit_advance", actor, branch, p_reservation=reservation, p_payment=payment,
+            p_request=request.model_dump(mode="json", exclude_none=True),
+        ))
 
     def record_payment(self, actor: int, branch: int, reservation: int, request: RegisterPayment) -> PaymentReceipt:
         return PaymentReceipt.model_validate(self._call(
@@ -57,6 +64,8 @@ class FinanceRepository:
 
     def operation_projection(self, actor: int, branch: int, operation: str, **params: object) -> object:
         """Read a scoped projection; the RPC verifies the actor and expediente again."""
+        if operation == "reservation_summary":
+            return self._call("autoruta_reservation_finance_summary", actor, branch, p_reservation=params["p_record"])
         return self._call("autoruta_read_financial_operation", actor, branch, p_operation=operation, **params)
 
     def incident_sources(self, actor: int, branch: int, rental: int) -> list[IncidentFinancialSource]:

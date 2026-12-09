@@ -11,12 +11,13 @@ from app.core.config import get_settings
 from app.core.database import get_supabase_client
 from app.models.user import UserProfile
 from app.repositories.finance_repository import FinanceRepository
-from app.schemas.finance import GuaranteeBalance, GuaranteeMovement, PaymentReceipt, RegisterGuarantee, RegisterPayment
+from app.schemas.finance import AccreditAdvance, AccreditationReceipt, GuaranteeBalance, GuaranteeMovement, PaymentReceipt, RegisterGuarantee, RegisterPayment
 from app.services.finance_service import FinanceConflict, FinanceNotFound, FinanceService
 
 router = APIRouter(tags=["Pagos y garantías"])
 Reader = Annotated[UserProfile, Depends(require_permission("finance", "read"))]
 PaymentWriter = Annotated[UserProfile, Depends(require_permission("finance", "record_payment"))]
+Cashier = Annotated[UserProfile, Depends(require_permission("finance", "cashier_operations"))]
 GuaranteeWriter = Annotated[UserProfile, Depends(require_permission("finance", "record_guarantee"))]
 RecordId = Annotated[int, Path(gt=0, le=2147483647)]
 Offset = Annotated[int, Query(ge=0, le=2147483547)]
@@ -74,6 +75,13 @@ def record_payment(reservation_id: RecordId, body: RegisterPayment, actor: Payme
 def receipt(payment_id: RecordId, actor: Reader, response: Response):
     with finance_errors(response):
         return get_finance_service().receipt(actor, payment_id)
+
+
+@router.post("/reservations/{reservation_id}/payments/{payment_id}/accreditation", response_model=AccreditationReceipt)
+def accredit_advance(reservation_id: RecordId, payment_id: RecordId, body: AccreditAdvance, actor: Cashier, response: Response):
+    require_finance_writes()
+    with finance_errors(response):
+        return get_finance_service().accredit_advance(actor, reservation_id, payment_id, body)
 
 
 @router.get("/reservations/{reservation_id}/guarantee", response_model=GuaranteeBalance)

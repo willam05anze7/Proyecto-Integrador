@@ -78,10 +78,11 @@ async function installFixturePayments(db) {
   `);
 }
 
-async function verifyFinanceLink(db, reservation) {
-  const guard = /^DO \$\$\nBEGIN\n  RAISE EXCEPTION 'AutoRuta (08|09|09a|09b) bloqueada:[^\n]+\nEND;\n\$\$;$/m;
+async function verifyFinanceLink(db, reservation, nextInput) {
+  const guard = /^DO \$\$\nBEGIN\n  RAISE EXCEPTION 'AutoRuta (08|09|09a|09b|09c|09d) bloqueada:[^\n]+\nEND;\n\$\$;$/m;
   for (const file of ["08_entrega_devolucion.sql", "09_pagos_garantias_facturacion.sql",
-    "09a_enlace_reservas_finanzas.sql", "09b_enlace_reservas_entrega.sql"]) {
+    "09a_enlace_reservas_finanzas.sql", "09b_enlace_reservas_entrega.sql", "09c_lecturas_financieras.sql",
+    "09d_acreditacion_pagos.sql"]) {
     const sql = fs.readFileSync(path.join(docs, "migraciones", file), "utf8").replaceAll("\r\n", "\n");
     assert.equal(sql.match(guard)?.[1], file.split("_")[0], `Revisar la protección de instalación de ${file}`);
     // Solo esta copia en memoria, dentro de la base desechable creada por main.
@@ -104,6 +105,11 @@ async function verifyFinanceLink(db, reservation) {
     [reservation.id_reserva, amount, status, interval])).rows[0].id_pago;
 
   assert.equal((await balance()).paid, 0);
+  const summary = async () => (await db.query(
+    "SELECT public.autoruta_reservation_finance_summary(3,1,$1) AS data", [reservation.id_reserva])).rows[0].data;
+  assert.equal(Number((await summary()).advance_pending), 30);
+  await assert.rejects(db.query("SELECT public.autoruta_reservation_finance_summary(3,2,$1)",
+    [reservation.id_reserva]), { code: "AF404" });
   await payment(100, "registrado", "-1 minute");
   const timely = await payment(30, "acreditado", null);
   await assert.rejects(confirmPaid(db, 4, 1, reservation.id_reserva, 99, timely), { code: "RS409" });
@@ -117,6 +123,9 @@ async function verifyFinanceLink(db, reservation) {
     [reservation.id_reserva])).rows[0].estado, "pendiente");
   assert.equal((await confirmPaid(db, 4, 1, reservation.id_reserva, reservation.revision, timely)).estado, "confirmada");
   assert.equal((await acknowledgePayment(db, reservation.id_reserva, 4)).revision, 2);
+  assert.equal(Number((await summary()).advance_accredited), 30);
+  assert.deepEqual((await db.query("SELECT public.autoruta_read_payments(3,1,$1,0,10) AS data",
+    [reservation.id_reserva])).rows[0].data, []);
   const candidates = (await db.query(
     "SELECT public.autoruta_delivery_candidates(3,1,$1,0,10) AS data", [reservation.id_reserva])).rows[0].data;
   assert.equal(candidates[0].id, reservation.id_reserva);
@@ -180,6 +189,42 @@ async function verifyFinanceLink(db, reservation) {
   }
   await payment(1, "no_verificable", "0 minutes");
   assert.deepEqual(await balance(), { verified: false });
+
+  await db.query("UPDATE public.reserva SET estado='en curso' WHERE id_reserva=$1", [reservation.id_reserva]);
+  const { rows: [rental] } = await db.query(`
+    INSERT INTO public.alquiler(id_reserva,id_usuario,id_sucursal,fecha_alquiler)
+    SELECT id_reserva,3,1,fecha_inicio FROM public.reserva WHERE id_reserva=$1
+    RETURNING id_alquiler`, [reservation.id_reserva]);
+  const { rows: [projection] } = await db.query(`
+    SELECT public.autoruta_read_rental(3,1,$1) AS detail,
+      public.autoruta_handover_context(3,1,'next_pickup',NULL,$1,'{}') AS pickup`, [rental.id_alquiler]);
+  assert.equal(projection.detail.state, "activo");
+  assert.equal(projection.detail.reservation_id, reservation.id_reserva);
+  assert.deepEqual(projection.pickup, { verified: true, pickup: null });
+
+  const pending = await write(db, 2, "create", nextInput);
+  // Alinear los roles de este caso con el contrato de Finanzas.
+  await db.query("UPDATE public.rol SET nombre='Temporal' WHERE id_rol=3");
+  await db.query("UPDATE public.rol SET nombre='Cajero' WHERE id_rol=1");
+  await db.query("UPDATE public.rol SET nombre='Vendedor' WHERE id_rol=3");
+  for (const [actor, role] of [[1,1],[4,3]]) {
+    const subject = randomUUID();
+    await db.query("INSERT INTO auth.users (id,email,email_confirmed_at) VALUES ($1,$2,now())",
+      [subject, `finance-${actor}@example.invalid`]);
+    await db.query("UPDATE public.usuario SET auth_user_id=$2,id_rol=$3,estado='activo' WHERE id_usuario=$1",
+      [actor,subject,role]);
+  }
+  const record = (await db.query("SELECT public.autoruta_record_payment(4,1,$1,$2) AS data",
+    [pending.id_reserva, { amount: "30.00",currency: "BOB",method: "efectivo",kind: "adelanto",
+      effective_at: new Date().toISOString(),expected_revision: String(pending.revision),idempotency_key: randomUUID() }])).rows[0].data;
+  assert.equal(record.accreditation,"registrado");
+  const intent = { expected_revision: String(pending.revision),idempotency_key: randomUUID() };
+  const accredit = async (actor) => (await db.query("SELECT public.autoruta_accredit_advance($1,1,$2,$3,$4) AS data",
+    [actor,pending.id_reserva,record.payment_id,intent])).rows[0].data;
+  await assert.rejects(accredit(4), { code: "AF404" });
+  const accredited = await accredit(1);
+  assert.equal(accredited.reservation_confirmed,true);
+  assert.deepEqual(await accredit(1),accredited);
 }
 
 const lookup = async (db, actor, action, values, kind = "cliente") =>
@@ -300,8 +345,8 @@ async function main() {
     }
     await collision;
     if (process.env.AUTORUTA_TEST_FINANCE_LINK === "1") {
-      await verifyFinanceLink(a, created);
-      console.log("PostgreSQL: enlace 09a con el núcleo 09 y movimientos persistidos de ensayo.");
+      await verifyFinanceLink(a, created, await input(2, `${day}T17:00:00`, `${day}T19:00:00`));
+      console.log("PostgreSQL: enlaces 09a–09d y acreditación con movimientos persistidos de ensayo.");
       return;
     }
     assert.equal((await write(a, 1, "create", first)).id_reserva, created.id_reserva);

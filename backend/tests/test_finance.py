@@ -17,7 +17,7 @@ from app.models.finance import advance_required
 from app.models.user import UserProfile
 from app.repositories.finance_repository import FinanceRepository
 from app.repositories.handover_adapters import PaymentVerificationAdapter
-from app.schemas.finance import RegisterPayment
+from app.schemas.finance import AccreditAdvance, RegisterPayment
 from app.services.delivery_checks import payment_checks
 from app.services.finance_service import FinanceService
 
@@ -45,6 +45,23 @@ def payment_receipt(**values):
 
 
 class FinanceAmountsTests(TestCase):
+    def test_accreditation_cannot_override_payment_or_cashier(self):
+        intent = {"expected_revision": "2", "idempotency_key": str(uuid4())}
+        self.assertIsNone(AccreditAdvance.model_validate(intent).evidence_pdf)
+        for injected in ({"amount": "30.00"}, {"cashier": 4}, {"accredited_at": NOW}, {"evidence_pdf": "invalid!"}):
+            with self.subTest(injected=injected), self.assertRaises(ValidationError):
+                AccreditAdvance.model_validate(intent | injected)
+
+    def test_reservation_summary_uses_scoped_ledger_rpc(self):
+        client = Mock()
+        client.rpc.return_value.execute.return_value.data = {"advance_pending": "30.01"}
+        repository = FinanceRepository(client)
+        result = repository.operation_projection(11, 2, "reservation_summary", p_record=7, p_offset=0)
+        self.assertEqual(result, {"advance_pending": "30.01"})
+        client.rpc.assert_called_once_with("autoruta_reservation_finance_summary", {
+            "p_actor": 11, "p_branch": 2, "p_reservation": 7,
+        })
+
     def test_exact_decimal_inputs_and_operational_reference(self):
         valid = RegisterPayment.model_validate(request_data())
         self.assertEqual(valid.amount, Decimal("30"))
