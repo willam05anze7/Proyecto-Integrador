@@ -1,14 +1,20 @@
 ﻿"use client";
 
 import { useState, type FormEvent } from "react";
+import { USE_MOCKS } from "../../app/services/catalog.service";
 import { getWorkshopData, recordMaintenance } from "../../app/services/workshop.service";
 import { puedeGestionar, type Role } from "../../lib/permissions";
 import { formatMoney } from "../../lib/format";
 import { usePreferences } from "../layout/preferences";
 import { ResourceState } from "../ui/resource-state";
 import { useResource } from "../ui/use-resource";
+import { RemoteWorkshop } from "./remote-workshop";
 
 export function Workshop({ role }: { role: Role }) {
+  return USE_MOCKS ? <DemoWorkshop role={role} /> : <RemoteWorkshop role={role} />;
+}
+
+function DemoWorkshop({ role }: { role: Role }) {
   const { t, error } = usePreferences();
   const resource = useResource(getWorkshopData);
   const [message, setMessage] = useState("");

@@ -32,6 +32,20 @@ FINANCE_ROLES = {
     "reservation_summary": frozenset({"billing", "owner", "counter", "handover"}),
 }
 
+OPERATIONS_ROLES = {
+    ("workshops", "read"): {"owner", "maintenance"},
+    ("workshops", "manage"): {"owner"},
+    ("workshops", "maintain"): {"maintenance"},
+    ("workshops", "fitness"): {"owner", "maintenance", "handover"},
+    ("workshops", "stock"): {"maintenance"},
+    ("incidents", "read"): {"owner", "maintenance", "counter", "billing"},
+    ("incidents", "read_charges"): {"owner", "billing"},
+    ("incidents", "read_evidence"): {"owner", "counter"},
+    ("incidents", "report"): {"counter"},
+    ("incidents", "fine"): {"owner", "billing"},
+    ("incidents", "followup"): {"owner"},
+}
+
 
 def profile_role(profile: UserProfile) -> str | None:
     if profile.tipo_perfil == "cliente":
@@ -41,6 +55,13 @@ def profile_role(profile: UserProfile) -> str | None:
 
 def allows(profile: UserProfile, module: str, action: str) -> bool:
     role = profile_role(profile)
+    if (module, action) == ("incidents", "report") and role == "customer":
+        return profile.estado.strip().casefold() == "activo"
+    if module in {"workshops", "incidents"}:
+        return (
+            profile.tipo_perfil == "empleado" and profile.estado.strip().casefold() == "activo"
+            and role in OPERATIONS_ROLES.get((module, action), set())
+        )
     if module == "finance":
         return (
             profile.tipo_perfil == "empleado" and profile.estado.strip().casefold() == "activo"

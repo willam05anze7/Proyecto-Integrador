@@ -57,6 +57,8 @@ class LimitImageRequest:
         path = scope.get("path", "").rstrip("/")
         bounded = path == "/api/v1/operation-evidence" or (
             path.startswith("/api/v1/vehicles/") and path.endswith("/image")
+        ) or (
+            path.startswith("/api/v1/incidents/") and path.endswith("/evidence")
         )
         if scope["type"] != "http" or scope.get("method") != "POST" or not bounded:
             await self.app(scope, receive, send)

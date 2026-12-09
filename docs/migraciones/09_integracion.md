@@ -58,6 +58,8 @@ El registro existente de pagos bloquea vehículo, reserva y alquiler antes de la
 
 ## Contratos por módulo
 
+La [propuesta 11](11_integracion.md) incorpora `FinanceRepository.incident_sources` y el origen económico de incidente con UUID, revisión y autorización. El escritor de Finanzas debe bloquear ese origen al imputar un cargo y reconciliarlo con daños de devolución.
+
 ### 04 Clientes
 
 Entregar identidad por expediente, datos fiscales verificados, autorización revisada del dueño, límite, plazo y vigencia. Finanzas usa obligaciones verificadas para determinar el crédito utilizado, el saldo disponible y la mora. Un inventario incompleto mantiene la evaluación indisponible.

@@ -927,3 +927,51 @@ test("real finance roles distinguish payment recording from invoice and deposit 
   assert.equal(canAccess("billing", "register", "close"), true);
   assert.equal(canAccess("maintenance", "billing"), false);
 });
+
+test("real workshop transport preserves unknown fitness and rejects numeric money", async (context) => {
+  const { workshopOperation } = require("../app/services/remote-workshop.service.ts");
+  const old = process.env.NEXT_PUBLIC_USE_MOCKS;
+  context.after(() => {
+    if (old === undefined) delete process.env.NEXT_PUBLIC_USE_MOCKS;
+    else process.env.NEXT_PUBLIC_USE_MOCKS = old;
+  });
+  process.env.NEXT_PUBLIC_USE_MOCKS = "false";
+  const fetcher = context.mock.method(global, "fetch", async (url) => {
+    if (url.endsWith("/fitness")) return Response.json({ status: "no_verificable", reasons: [], missing: ["seguro_obligatorio"] });
+    if (url.endsWith("/charges")) return Response.json([{ charge_state: "pendiente", amount: null }]);
+    return Response.json([{ costo_total: 12.3 }]);
+  });
+  assert.equal((await workshopOperation("vehicles/1/fitness")).status, "no_verificable");
+  assert.equal((await workshopOperation("incidents/1/charges"))[0].amount, null);
+  await assert.rejects(workshopOperation("maintenances"), { status: 503 });
+  process.env.NEXT_PUBLIC_USE_MOCKS = "true";
+  await assert.rejects(workshopOperation("workshops"), { status: 404 });
+  assert.equal(fetcher.mock.callCount(), 3);
+});
+
+test("workshop proxy prevents open routing and preserves scoped error responses", async (context) => {
+  const { NextRequest } = require("next/server");
+  const { GET, PATCH } = require("../app/api/workshop-operations/[...segments]/route.ts");
+  const old = process.env.NEXT_PUBLIC_USE_MOCKS;
+  context.after(() => {
+    if (old === undefined) delete process.env.NEXT_PUBLIC_USE_MOCKS;
+    else process.env.NEXT_PUBLIC_USE_MOCKS = old;
+  });
+  process.env.NEXT_PUBLIC_USE_MOCKS = "false";
+  const site = "https://web.example.test";
+  const token = `autoruta_session=s1_${"a".repeat(43)}`;
+  const params = (...segments) => ({ params: Promise.resolve({ segments }) });
+  const fetcher = context.mock.method(global, "fetch", async (url, init) => {
+    assert.equal(init.headers.get("Cookie"), token);
+    assert.equal(new URL(url).pathname, "/api/v1/workshops");
+    return Response.json({ detail: "Fuente pendiente" }, { status: 503 });
+  });
+  const get = new NextRequest(site + "/api/workshop-operations/workshops", { headers: { Cookie: token } });
+  assert.equal((await GET(get, params("users"))).status, 404);
+  assert.equal((await GET(get, params("workshops"))).status, 503);
+  const foreign = new NextRequest(get.url + "/1", { method: "PATCH", body: "{}", headers: {
+    Cookie: token, Origin: "https://foreign.example.test", "Content-Type": "application/json",
+  } });
+  assert.equal((await PATCH(foreign, params("workshops", "1"))).status, 403);
+  assert.equal(fetcher.mock.callCount(), 1);
+});

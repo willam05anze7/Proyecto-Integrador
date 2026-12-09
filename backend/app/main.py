@@ -12,6 +12,8 @@ from app.api.routes.branches import router as branches_router
 from app.api.routes.categories import router as categories_router
 from app.api.routes.deliveries import router as deliveries_router
 from app.api.routes.finance import router as finance_router
+from app.api.routes.workshop_incidents import router as workshop_incidents_router
+from app.api.routes.incident_evidence import router as incident_evidence_router
 from app.api.routes.financial_operations import router as financial_operations_router
 from app.api.routes.rentals import router as rentals_router
 from app.api.routes.operation_evidence import router as operation_evidence_router
@@ -83,6 +85,8 @@ app.include_router(branches_router, prefix="/api/v1")
 app.include_router(categories_router, prefix="/api/v1")
 app.include_router(deliveries_router, prefix="/api/v1")
 app.include_router(finance_router, prefix="/api/v1")
+app.include_router(workshop_incidents_router, prefix="/api/v1")
+app.include_router(incident_evidence_router, prefix="/api/v1")
 app.include_router(financial_operations_router, prefix="/api/v1")
 app.include_router(operation_history_router, prefix="/api/v1")
 app.include_router(rentals_router, prefix="/api/v1")

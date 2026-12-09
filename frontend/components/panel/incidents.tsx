@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { getVehicles } from "../../app/services/catalog.service";
+import { getVehicles, USE_MOCKS } from "../../app/services/catalog.service";
 import { getIncidents } from "../../app/services/rental.service";
 import { canAccess, puedeGestionar, type Role } from "../../lib/permissions";
 import { formatDateTime } from "../../lib/format";
@@ -10,8 +10,13 @@ import { IncidentForm } from "../reservation/incident-form";
 import { EvidenceFiles } from "../ui/evidence-files";
 import { ResourceState } from "../ui/resource-state";
 import { useResource } from "../ui/use-resource";
+import { RemoteIncidents } from "./remote-workshop";
 
 export function Incidents({ role, context }: { role: Role; context: "incidents" | "workshop" }) {
+  return USE_MOCKS ? <DemoIncidents role={role} context={context} /> : <RemoteIncidents role={role} readOnly={context === "workshop"} />;
+}
+
+function DemoIncidents({ role, context }: { role: Role; context: "incidents" | "workshop" }) {
   const { t } = usePreferences();
   const records = useResource(getIncidents);
   const vehicles = useResource(getVehicles);

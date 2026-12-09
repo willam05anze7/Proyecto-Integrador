@@ -18,6 +18,8 @@
 
 La interfaz transaccional acordada en la propuesta es `public.autoruta_handover_authoritative(text,integer,integer,integer,integer,jsonb,jsonb,timestamptz)`. Recibe acción, actor, sucursal, reserva, alquiler, petición, preparación y hora de servidor. Debe comparar la revisión vigente e identidad del expediente y leer fuentes autorizadas con los bloqueos correspondientes. Devuelve un objeto con `verified: true` y las claves tipadas de cada acción. Una función ausente o una decisión sin verificación devuelve `AD503`. El símbolo es un contrato para la integración y su implementación depende de las fuentes anteriores.
 
+La [propuesta 10](10_integracion.md) incorpora revisión técnica, urgencias y taller a la proyección que consume el adaptador de aptitud. El disparador propuesto protege la transición a alquilado bajo el bloqueo de vehículo. Sigue pendiente conectar la autoridad de confirmación, verificar la póliza obligatoria y validar la concurrencia.
+
 | Acciones de la autoridad | Resultado esperado |
 | --- | --- |
 | `delivery_candidates`, `read_rentals`, `late_rentals`, `cleaning_queue` | `records` como arreglo, también para una consulta sin filas. Filtrar por sucursal y estado, ordenar antes de paginar y resolver la salida próxima para ordenar limpieza. |

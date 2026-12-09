@@ -5,6 +5,7 @@ from supabase import Client
 
 from app.models.delivery import PaymentVerification
 from app.schemas.finance import GuaranteeBalance, GuaranteeMovement, PaymentReceipt, RegisterGuarantee, RegisterPayment
+from app.schemas.workshop_incidents import IncidentFinancialSource
 
 
 class FinanceStore(Protocol):
@@ -57,3 +58,7 @@ class FinanceRepository:
     def operation_projection(self, actor: int, branch: int, operation: str, **params: object) -> object:
         """Read a scoped projection; the RPC verifies the actor and expediente again."""
         return self._call("autoruta_read_financial_operation", actor, branch, p_operation=operation, **params)
+
+    def incident_sources(self, actor: int, branch: int, rental: int) -> list[IncidentFinancialSource]:
+        data = self._call("autoruta_incident_finance_read", actor, branch, p_rental=rental)
+        return TypeAdapter(list[IncidentFinancialSource]).validate_python(data)

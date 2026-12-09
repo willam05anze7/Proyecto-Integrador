@@ -1,3 +1,4 @@
+from dataclasses import replace
 from typing import TypeVar
 from uuid import UUID
 
@@ -46,7 +47,46 @@ class HandoverAdapters:
         return PaymentVerificationAdapter(self.client, self.actor, self.branch).verification(reservation)
 
     def fitness(self, reservation: ReservationForHandover) -> VehicleFitness | None:
-        return self._read("vehicle_fitness", TypeAdapter(VehicleFitness), reservation=reservation.id)
+        fitness = self._read("vehicle_fitness", TypeAdapter(VehicleFitness), reservation=reservation.id)
+        if fitness is None or fitness.vehicle_id != reservation.vehicle_id:
+            return None
+        try:
+            checks = self.client.rpc("autoruta_maintenance_operation", {
+                "p_actor": self.actor, "p_branch": self.branch, "p_action": "fitness",
+                "p_record": reservation.vehicle_id, "p_offset": 0, "p_limit": 1, "p_data": {},
+            }).execute().data
+        except APIError as error:
+            if error.code == "PGRST202":
+                return fitness
+            if error.code in {"AM404", "AM503"}:
+                return None
+            raise
+        if not isinstance(checks, dict):
+            return None
+
+        def combined(previous: bool | None, key: str) -> bool | None:
+            current = checks.get(key)
+            if previous is False or current is False:
+                return False
+            return True if previous is True and current is True else None
+
+        availability_checks = tuple(checks.get(key) for key in (
+            "fuera_de_taller", "sin_limpieza_pendiente", "sin_incidente_incompatible",
+        ))
+        if fitness.available_for_reservation is False or any(check is False for check in availability_checks):
+            available = False
+        elif fitness.available_for_reservation is True and all(check is True for check in availability_checks):
+            available = True
+        else:
+            available = None
+        return replace(
+            fitness, no_urgent_maintenance=combined(fitness.no_urgent_maintenance, "sin_mantenimiento_urgente"),
+            mandatory_insurance_valid=combined(fitness.mandatory_insurance_valid, "seguro_obligatorio"),
+            technical_inspection_valid=combined(fitness.technical_inspection_valid, "revision_tecnica"),
+            no_active_rental=combined(fitness.no_active_rental, "sin_alquiler_abierto"),
+            no_incompatible_transfer=combined(fitness.no_incompatible_transfer, "sin_traslado_incompatible"),
+            available_for_reservation=available,
+        )
 
     def for_rental(self, rental: RentalDetail) -> ReturnChargePolicy | None:
         return self._read("return_policy", TypeAdapter(ReturnChargePolicy), rental=rental.rental_id)
