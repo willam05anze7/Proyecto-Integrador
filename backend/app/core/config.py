@@ -33,6 +33,7 @@ class Settings:
         self.lock_seconds = os.getenv("AUTORUTA_LOCK_SECONDS", "")
         self.sessions_enabled = os.getenv("AUTORUTA_WEB_SESSIONS_ENABLED") == "true"
         self.audit_enabled = os.getenv("AUTORUTA_AUDIT_ENABLED") == "true"
+        self.finance_writes_enabled = os.getenv("AUTORUTA_FINANCE_WRITES_ENABLED") == "true"
         self.configuration_writes_enabled = os.getenv("AUTORUTA_CONFIGURATION_WRITES_ENABLED") == "true"
         self.fleet_writes_enabled = os.getenv("AUTORUTA_FLEET_WRITES_ENABLED") == "true"
         self.transfer_writes_enabled = os.getenv("AUTORUTA_TRANSFER_WRITES_ENABLED") == "true"

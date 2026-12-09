@@ -1,5 +1,11 @@
 # Integración local de AutoRuta · módulos 01 a 03
 
+El [borrador del paso 09](borradores/09_pagos_garantias_integracion.md) prepara pagos y garantías del módulo 08. Su instalación sigue bloqueada y el enlace con Entrega depende de los contratos persistidos de Clientes, Tarifas y Reservas.
+
+El [borrador de liquidación y facturación](borradores/09_liquidacion_facturacion_integracion.md) amplía los contratos del paso 09 y documenta los bloqueos de integración y las pruebas PostgreSQL pendientes.
+
+La [integración del módulo 08](09_integracion.md) describe el panel real, las veinte rutas financieras y el [núcleo consolidado 09](09_pagos_garantias_facturacion.sql). El orden técnico es núcleo 09, operación 08 y enlace de cargos posterior. Los scripts de propuesta conservan sus bloqueos.
+
 La [guía de integración del módulo 07](08_integracion.md) describe el paso 08 de Entrega y Devolución. Mantiene bloqueada la instalación hasta integrar y verificar las fuentes de Clientes, Tarifas y Reservas (pasos 05–07), Pagos, Flota, Mantenimiento, Incidentes y firma. Incluye el orden de integración, los endpoints, las banderas y las pruebas pendientes. Las verificaciones [previa](verificaciones/08_verificacion_previa.sql) y [posterior](verificaciones/08_verificacion_posterior.sql) son de solo lectura y se prepararon para una instancia sintética autorizada.
 
 Rama de trabajo `feature/backend-auth`, base `fda3a29`. El inventario real de Supabase y el DDL entregado son referencias de compatibilidad. Los cuatro scripts de este directorio sustituyen para la instalación a las propuestas anteriores, que se conservan como antecedentes. El DDL entregado es de contexto. Entre las diferencias verificadas están las restricciones únicas de modelo y horario en la instancia real. No se aplicó SQL ni se modificó Storage.

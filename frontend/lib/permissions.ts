@@ -105,6 +105,13 @@ const groupOf = Object.fromEntries(
 
 export function accessLevel(role: Role, module: Module): Access | "none" {
   if (process.env.NEXT_PUBLIC_USE_MOCKS === "false") {
+    if (module === "billing") {
+      if (role === "owner") return "consulta";
+      return ["billing", "counter", "handover"].includes(role) ? "gestiona" : "none";
+    }
+    if (module === "invoices" || module === "receivables" || module === "register") {
+      return role === "billing" ? "gestiona" : role === "owner" ? "consulta" : "none";
+    }
     if (module === "cleaning") return role === "maintenance" ? "gestiona" : role === "owner" ? "consulta" : "none";
     if (module === "handover" || module === "returns" || module === "late") {
       return role === "handover" ? "gestiona" : role === "owner" ? "consulta" : "none";
@@ -118,6 +125,12 @@ export function puedeGestionar(role: Role, module: Module) {
 }
 
 export function canAccess(role: Role, module: Module, action = "read") {
+  if (process.env.NEXT_PUBLIC_USE_MOCKS === "false" && module === "billing") {
+    if (action === "read") return accessLevel(role, module) !== "none";
+    if (action === "payment") return role === "billing" || role === "counter" || role === "handover";
+    if (action === "guarantee") return role === "billing" || role === "counter";
+    return false;
+  }
   if (process.env.NEXT_PUBLIC_USE_MOCKS === "false" && module === "handover" && action === "payment") return false;
   const level = accessLevel(role, module);
   if (level === "none") return false;

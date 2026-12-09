@@ -851,3 +851,79 @@ test("the public fleet service preserves failures and does not synthesize availa
   global.fetch = async () => Response.json({ detail: "No existe." }, { status: 404 });
   assert.equal(await getPublicVehicle("AB12"), undefined);
 });
+
+test("real finance keeps decimal strings and exposes upstream unavailability without demo fallback", async (context) => {
+  const { remoteFinance, FinancialRequestError } = require("../app/services/remote-finance.service.ts");
+  const original = process.env.NEXT_PUBLIC_USE_MOCKS;
+  context.after(() => {
+    if (original === undefined) delete process.env.NEXT_PUBLIC_USE_MOCKS;
+    else process.env.NEXT_PUBLIC_USE_MOCKS = original;
+  });
+  process.env.NEXT_PUBLIC_USE_MOCKS = "false";
+  const amount = "123456789012345678.1234567890";
+  const calls = [];
+  context.mock.method(global, "fetch", async (url, init) => {
+    calls.push({ url, body: init.body });
+    if (calls.length === 1) return Response.json({ detail: { code: "autoridad_financiera_no_disponible" } }, { status: 503 });
+    if (calls.length === 2) return Response.json({ receipt_number: "P-1", amount, currency: "BOB", accreditation: "registrado" });
+    if (calls.length === 3) return Response.json([{ amount: 12, currency: "BOB" }]);
+    return Response.json([{ balance: "1.01" }]);
+  });
+  const intent = { amount, currency: "BOB", method: "qr", kind: "parcial", expected_revision: "r1",
+    effective_at: "2026-12-08T10:00:00-04:00", idempotency_key: "96ae365f-e8e1-4d7e-9a60-229b4b65ec71" };
+  await assert.rejects(remoteFinance.recordPayment(7, intent), (error) => error instanceof FinancialRequestError && error.status === 503);
+  assert.equal((await remoteFinance.recordPayment(7, intent)).amount, amount);
+  assert.equal(calls[0].body, calls[1].body);
+  assert.equal(JSON.parse(calls[1].body).idempotency_key, intent.idempotency_key);
+  await assert.rejects(remoteFinance.payments(7), { status: 503 });
+  await remoteFinance.receivables(25, { customer_id: "7", status: "en_mora" });
+  assert.equal(calls[3].url, "/api/finance/receivables?offset=25&limit=25&customer_id=7&status=en_mora");
+  process.env.NEXT_PUBLIC_USE_MOCKS = "true";
+  await assert.rejects(remoteFinance.payments(7), { status: 404 });
+  assert.equal(calls.length, 4);
+});
+
+test("finance proxy only forwards permitted operations using the server session", async (context) => {
+  const { NextRequest } = require("next/server");
+  const { GET, POST } = require("../app/api/finance/[...segments]/route.ts");
+  const original = process.env.NEXT_PUBLIC_USE_MOCKS;
+  context.after(() => {
+    if (original === undefined) delete process.env.NEXT_PUBLIC_USE_MOCKS;
+    else process.env.NEXT_PUBLIC_USE_MOCKS = original;
+  });
+  process.env.NEXT_PUBLIC_USE_MOCKS = "false";
+  const site = "https://web.example.test";
+  const session = `autoruta_session=s1_${"a".repeat(43)}`;
+  const params = (...segments) => ({ params: Promise.resolve({ segments }) });
+  const fetcher = context.mock.method(global, "fetch", async (url, options) => {
+    assert.equal(options.headers.get("Cookie"), session);
+    assert.equal(new URL(url).pathname, "/api/v1/payments/7/refunds");
+    return Response.json({ detail: { code: "autoridad_financiera_no_disponible" } }, { status: 503 });
+  });
+  const request = new NextRequest(site + "/api/finance/payments/7/refunds", { headers: { Cookie: session } });
+  assert.equal((await GET(request, params("users"))).status, 404);
+  assert.equal((await GET(request, params("payments/7", "refunds"))).status, 404);
+  const result = await GET(request, params("payments", "7", "refunds"));
+  assert.equal(result.status, 503);
+  assert.equal(result.headers.get("Cache-Control"), "no-store");
+  const mutation = new NextRequest(request.url, {
+    method: "POST", body: "{}", headers: { Cookie: session, Origin: "https://foreign.test", "Content-Type": "application/json" },
+  });
+  assert.equal((await POST(mutation, params("payments", "7", "refunds"))).status, 403);
+  assert.equal(fetcher.mock.callCount(), 1);
+});
+
+test("real finance roles distinguish payment recording from invoice and deposit authority", (context) => {
+  const original = process.env.NEXT_PUBLIC_USE_MOCKS;
+  context.after(() => {
+    if (original === undefined) delete process.env.NEXT_PUBLIC_USE_MOCKS;
+    else process.env.NEXT_PUBLIC_USE_MOCKS = original;
+  });
+  process.env.NEXT_PUBLIC_USE_MOCKS = "false";
+  assert.equal(canAccess("handover", "billing", "payment"), true);
+  assert.equal(canAccess("handover", "billing", "guarantee"), false);
+  assert.equal(canAccess("counter", "billing", "guarantee"), true);
+  assert.equal(canAccess("counter", "invoices"), false);
+  assert.equal(canAccess("billing", "register", "close"), true);
+  assert.equal(canAccess("maintenance", "billing"), false);
+});

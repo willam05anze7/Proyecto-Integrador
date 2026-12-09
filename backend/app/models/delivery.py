@@ -72,6 +72,9 @@ class PaymentVerification:
     deposit_accredited: bool | None
     deposit_amount: Decimal
     deposit_references: tuple[str, ...]
+    revision: str | None = None
+    advance_required: Decimal | None = None
+    deposit_required: Decimal | None = None
 
 
 @dataclass(frozen=True)

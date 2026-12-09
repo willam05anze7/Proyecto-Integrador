@@ -24,6 +24,14 @@ PERMISSIONS = {
     ("fleet", "transfer"): ("empleado", "owner"),
 }
 
+FINANCE_ROLES = {
+    "read": frozenset({"billing", "owner"}),
+    "record_payment": frozenset({"billing", "counter", "handover"}),
+    "record_guarantee": frozenset({"billing", "counter"}),
+    "cashier_operations": frozenset({"billing"}),
+    "reservation_summary": frozenset({"billing", "owner", "counter", "handover"}),
+}
+
 
 def profile_role(profile: UserProfile) -> str | None:
     if profile.tipo_perfil == "cliente":
@@ -33,6 +41,11 @@ def profile_role(profile: UserProfile) -> str | None:
 
 def allows(profile: UserProfile, module: str, action: str) -> bool:
     role = profile_role(profile)
+    if module == "finance":
+        return (
+            profile.tipo_perfil == "empleado" and profile.estado.strip().casefold() == "activo"
+            and role in FINANCE_ROLES.get(action, frozenset())
+        )
     if action == "read" and module in {"deliveries", "returns", "operation_evidence"}:
         return profile.tipo_perfil == "empleado" and profile.estado.strip().casefold() == "activo" and role in {
             "owner", "handover",

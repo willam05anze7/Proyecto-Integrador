@@ -1,6 +1,7 @@
 from datetime import date, timedelta, timezone
 
 from app.models.delivery import CustomerEligibility, PaymentVerification, RentalTerms, ReservationForHandover, VehicleFitness
+from app.models.finance import advance_required
 from app.schemas.delivery import DeliveryCheck
 
 
@@ -56,15 +57,18 @@ def payment_checks(terms: RentalTerms | None, payment: PaymentVerification | Non
     if terms is None or payment is None:
         return [check("adelanto", None), check("garantia", None)]
     currency_matches = payment.currency == terms.currency
+    required_advance = advance_required(terms.confirmed_price)
     return [
         check("adelanto", all_verified([
             payment.advance_accredited,
-            currency_matches and payment.advance_amount * 100 >= terms.confirmed_price * 30
+            currency_matches and payment.advance_amount >= required_advance
+            and (payment.advance_required is None or payment.advance_required == required_advance)
             if payment.advance_references else None,
         ])),
         check("garantia", all_verified([
             payment.deposit_accredited,
             currency_matches and payment.deposit_amount >= terms.deposit_required
+            and (payment.deposit_required is None or payment.deposit_required == terms.deposit_required)
             if payment.deposit_references else None,
         ])),
     ]

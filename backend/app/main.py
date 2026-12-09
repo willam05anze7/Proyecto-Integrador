@@ -11,6 +11,8 @@ from app.api.routes.audit import router as audit_router
 from app.api.routes.branches import router as branches_router
 from app.api.routes.categories import router as categories_router
 from app.api.routes.deliveries import router as deliveries_router
+from app.api.routes.finance import router as finance_router
+from app.api.routes.financial_operations import router as financial_operations_router
 from app.api.routes.rentals import router as rentals_router
 from app.api.routes.operation_evidence import router as operation_evidence_router
 from app.api.routes.operation_history import router as operation_history_router
@@ -47,6 +49,10 @@ async def handle_validation_error(request: Request, error: RequestValidationErro
         detail = "Revisa los campos enviados e inténtalo nuevamente."
     elif path == "/api/v1/deliveries" or path.startswith("/api/v1/deliveries/"):
         detail = "Revisa los datos enviados para la entrega."
+    elif path.startswith("/api/v1/payments/") or (
+        path.startswith("/api/v1/reservations/") and path.split("/")[5:6] in (["payments"], ["guarantee"])
+    ):
+        detail = "Revisa los datos enviados para el registro financiero."
     elif path in {"/api/v1/rentals", "/api/v1/cleaning-tasks", "/api/v1/operation-evidence"} or path.startswith(
         ("/api/v1/rentals/", "/api/v1/cleaning-tasks/", "/api/v1/operation-evidence/")
     ):
@@ -76,6 +82,8 @@ app.include_router(audit_router, prefix="/api/v1")
 app.include_router(branches_router, prefix="/api/v1")
 app.include_router(categories_router, prefix="/api/v1")
 app.include_router(deliveries_router, prefix="/api/v1")
+app.include_router(finance_router, prefix="/api/v1")
+app.include_router(financial_operations_router, prefix="/api/v1")
 app.include_router(operation_history_router, prefix="/api/v1")
 app.include_router(rentals_router, prefix="/api/v1")
 app.include_router(operation_evidence_router, prefix="/api/v1")

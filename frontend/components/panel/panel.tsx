@@ -33,6 +33,7 @@ import { FleetCompliance } from "./fleet-compliance";
 import { Transfers } from "./transfers";
 import { HandoverHistory } from "./handover-history";
 import { RemoteCleaning, RemoteHistory, RemoteLate, RemoteOperationForm } from "./remote-operations";
+import { RemoteClosings } from "./remote-finance";
 import { OperationsDraft } from "./operations-draft";
 import { PaymentForm } from "./payment-form";
 
@@ -81,6 +82,10 @@ function ModuleContent({ session, module }: { session: Session; module: Module }
   }
   if (!USE_MOCKS && module === "late") return <RemoteLate />;
   if (!USE_MOCKS && module === "cleaning") return <RemoteCleaning canComplete={manages} />;
+  if (!USE_MOCKS && module === "billing") return <PaymentForm session={session} module={module} />;
+  if (!USE_MOCKS && module === "invoices") return <InvoicePanel permission={manages ? "issue" : "read"} />;
+  if (!USE_MOCKS && module === "receivables") return <ReceivablesPanel />;
+  if (!USE_MOCKS && module === "register") return <RemoteClosings />;
   if (!USE_MOCKS && module !== "branches" && module !== "fleet") return <p className="notice" role="status">{t("Pendientes de integración")}</p>;
   if (pendingDefinition.has(module)) return <PendingDefinition module={module} />;
   if (module === "decisions" || module === "reports") return <Decisions mode={module === "reports" && manages ? "report" : "overview"} />;

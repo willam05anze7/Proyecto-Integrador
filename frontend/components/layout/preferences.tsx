@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { operationsEnglish } from "../../i18n/operations";
+import { financeEnglish } from "../../i18n/finance";
 import { english, errors } from "../../i18n/messages";
 import { getSavedTheme, saveTheme, type LoginTheme } from "../../app/services/theme.service";
 
@@ -46,7 +47,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       ?? (language === "es" ? "No se pudo completar la operación. Reintenta." : "The operation could not be completed. Try again.");
   }
 
-  return <Preferences.Provider value={{ language, setLanguage, theme, toggleTheme, error, t: (value) => language === "en" ? english[value] ?? operationsEnglish[value] ?? value : value }}>
+  return <Preferences.Provider value={{ language, setLanguage, theme, toggleTheme, error, t: (value) => language === "en" ? english[value] ?? operationsEnglish[value] ?? financeEnglish[value] ?? value : value }}>
     {children}
   </Preferences.Provider>;
 }

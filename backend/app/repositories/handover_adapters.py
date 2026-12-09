@@ -7,6 +7,7 @@ from supabase import Client
 
 from app.models.delivery import CustomerEligibility, PaymentVerification, RentalTerms, ReservationForHandover, VehicleFitness
 from app.models.rental_return import CleaningRelease, ReturnAuthorization, ReturnChargePolicy, ReturnEvidence, UpcomingReservation
+from app.repositories.finance_repository import FinanceRepository
 from app.schemas.rental_return import CleaningTask, RentalDetail, RentalView, ReturnFacts
 
 T = TypeVar("T")
@@ -42,7 +43,7 @@ class HandoverAdapters:
         return self._read("rental_terms", TypeAdapter(RentalTerms), reservation=reservation.id)
 
     def verification(self, reservation: ReservationForHandover) -> PaymentVerification | None:
-        return self._read("payment_verification", TypeAdapter(PaymentVerification), reservation=reservation.id)
+        return PaymentVerificationAdapter(self.client, self.actor, self.branch).verification(reservation)
 
     def fitness(self, reservation: ReservationForHandover) -> VehicleFitness | None:
         return self._read("vehicle_fitness", TypeAdapter(VehicleFitness), reservation=reservation.id)
@@ -59,6 +60,26 @@ class HandoverAdapters:
 
     def release_conditions(self, task: CleaningTask) -> CleaningRelease | None:
         return self._read("cleaning_fitness", TypeAdapter(CleaningRelease), context={"task_id": str(task.id)})
+
+
+class PaymentVerificationAdapter:
+    def __init__(self, client: Client, actor: int, branch: int) -> None:
+        self.repository = FinanceRepository(client)
+        self.actor = actor
+        self.branch = branch
+
+    def verification(self, reservation: ReservationForHandover) -> PaymentVerification | None:
+        if reservation.pickup_branch_id != self.branch:
+            return None
+        try:
+            payment = self.repository.verification(self.actor, self.branch, reservation.id, reservation.revision)
+        except APIError as error:
+            if error.code in {"AF404", "AF412", "AF503", "PGRST202"}:
+                return None
+            raise
+        if payment.revision != reservation.revision or payment.advance_required is None or payment.deposit_required is None:
+            return None
+        return payment
 
 
 class OperationEvidenceReader:
