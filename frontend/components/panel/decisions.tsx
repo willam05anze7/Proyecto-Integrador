@@ -6,8 +6,14 @@ import { usePreferences } from "../layout/preferences";
 import { ResourceState } from "../ui/resource-state";
 import { useResource } from "../ui/use-resource";
 import { downloadReport } from "../../app/services/export.service";
+import { USE_MOCKS } from "../../app/services/catalog.service";
+import { RemoteDecisions } from "./remote-decisions";
 
 export function Decisions({ mode }: { mode: "overview" | "report" }) {
+  return USE_MOCKS ? <DemoDecisions mode={mode} /> : <RemoteDecisions mode={mode} />;
+}
+
+function DemoDecisions({ mode }: { mode: "overview" | "report" }) {
   const { t, error } = usePreferences();
   const resource = useResource(getDecisionReports);
   if (!resource.value || resource.failed) return <ResourceState {...resource} />;

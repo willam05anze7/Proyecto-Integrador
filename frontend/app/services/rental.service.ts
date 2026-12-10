@@ -1,18 +1,17 @@
 import { saveDraft } from "./drafts.service";
-import { advanceExpiresAt, advanceIsExpired, calculateAdvance } from "../../lib/advance";
-import { clients, incidents, payments, reservationDates, reservations } from "../mocks/operations";
-import type { Client, Payment, Reservation } from "../models/demo";
+import { advanceExpiresAt, advanceIsExpired, calculateAdvance, demoBookingAdvance } from "../../lib/advance";
+import { clients, incidents, payments, reservations } from "../mocks/operations";
+import type { Client, Incident, IncidentView, Payment, Reservation, ReservationView } from "../models/demo";
 import { readStored, saveStored } from "./browser-storage";
-import { USE_MOCKS } from "./catalog.service";
+import { getDemoFleet, USE_MOCKS } from "./catalog.service";
 import { readLocalDateTime } from "../../lib/format";
 
-const reservationKey = "auto-card.reservations";
-const scheduleKey = "auto-card.reservation-dates";
-const deadlineKey = "auto-card.advance-deadlines";
-const extrasKey = "auto-card.reservation-extras";
-const paymentKey = "auto-card.payments";
-const clientKey = "auto-card.clients";
-const incidentKey = "auto-card.incidents";
+const reservationKey = "auto-card.v2.reservations";
+const deadlineKey = "auto-card.v2.advance-deadlines";
+const extrasKey = "auto-card.v2.reservation-extras";
+const paymentKey = "auto-card.v2.payments";
+const clientKey = "auto-card.v2.clients";
+const incidentKey = "auto-card.v2.incidents";
 
 type Dates = { pickup: string; dropoff: string };
 type Extras = { id_extra: number; cantidad: number }[];
@@ -21,9 +20,21 @@ function requireDemo() {
   if (!USE_MOCKS) throw new Error("servicePending");
 }
 
+function plateOf(idVehiculo: number) {
+  return getDemoFleet().find(({ id_vehiculo }) => id_vehiculo === idVehiculo)?.placa ?? "";
+}
+
+function reservationView(reservation: Reservation): ReservationView {
+  return { ...reservation, placa: plateOf(reservation.id_vehiculo) };
+}
+
+function incidentView(incident: Incident): IncidentView {
+  return { ...incident, placa: plateOf(incident.id_vehiculo) };
+}
+
 export async function getClients() {
   requireDemo();
-  return readStored(clientKey, clients);
+  return readStored<Client[]>(clientKey, clients);
 }
 
 export async function saveClient(input: Client) {
@@ -35,83 +46,99 @@ export async function saveClient(input: Client) {
   return id;
 }
 
-export async function getReservations() {
+export async function getReservations(): Promise<ReservationView[]> {
   requireDemo();
   const deadlines = readStored<Record<number, number>>(deadlineKey, {});
-  const current = readStored(reservationKey, reservations);
+  const current = readStored<Reservation[]>(reservationKey, reservations);
   const updated = current.map((item) => item.estado === "pendiente de adelanto" && advanceIsExpired(deadlines[item.id_reserva])
     ? { ...item, estado: "cancelada" } : item);
   if (updated.some((item, index) => item !== current[index])) saveStored(reservationKey, updated);
-  return updated;
+  return updated.map(reservationView);
 }
 
 export async function getReservationDates(id: number) {
   requireDemo();
-  return readStored<Record<number, Dates>>(scheduleKey, reservationDates)[id];
+  const reservation = readStored<Reservation[]>(reservationKey, reservations).find(({ id_reserva }) => id_reserva === id);
+  return reservation ? { pickup: reservation.fecha_inicio, dropoff: reservation.fecha_fin } : undefined;
 }
 
-export async function isVehicleAvailable(plate: string, dates: Dates, excluding?: number) {
+export async function isVehicleAvailable(vehicleId: number, dates: Dates, excluding?: number) {
   const current = await getReservations();
-  const schedules = readStored<Record<number, Dates>>(scheduleKey, reservationDates);
   const pickup = readLocalDateTime(dates.pickup);
   const dropoff = readLocalDateTime(dates.dropoff);
-  return !current.some(({ id_reserva, placa, estado }) => {
-    const period = schedules[id_reserva];
-    return id_reserva !== excluding && placa === plate && estado === "confirmada" && period
-      && pickup < readLocalDateTime(period.dropoff) && dropoff > readLocalDateTime(period.pickup);
-  });
+  return !current.some(({ id_reserva, id_vehiculo, estado, fecha_inicio, fecha_fin }) => id_reserva !== excluding
+    && id_vehiculo === vehicleId && estado === "confirmada"
+    && pickup < readLocalDateTime(fecha_fin) && dropoff > readLocalDateTime(fecha_inicio));
 }
 
-export async function createReservation(input: Omit<Reservation, "id_reserva" | "fecha_reserva" | "fecha_fin">, dates: Dates, extras: Extras) {
+export async function createReservation(
+  input: Omit<Reservation, "id_reserva" | "fecha_reserva" | "fecha_inicio" | "fecha_fin">,
+  dates: Dates,
+  extras: Extras,
+) {
   const current = await getReservations();
-  if (input.placa && !(await isVehicleAvailable(input.placa, dates))) throw new Error("unavailable");
+  if (!(await isVehicleAvailable(input.id_vehiculo, dates))) throw new Error("unavailable");
   const id = Math.max(0, ...current.map(({ id_reserva }) => id_reserva)) + 1;
-  saveStored(scheduleKey, { ...readStored(scheduleKey, reservationDates), [id]: dates });
   saveStored(extrasKey, { ...readStored(extrasKey, {}), [id]: extras.map((extra) => ({ ...extra, id_reserva: id })) });
   saveStored(deadlineKey, { ...readStored(deadlineKey, {}), [id]: advanceExpiresAt() });
-  saveStored(reservationKey, [...current, { ...input, id_reserva: id, fecha_reserva: dates.pickup.slice(0, 10), fecha_fin: dates.dropoff.slice(0, 10) }]);
+  saveStored(reservationKey, [...readStored<Reservation[]>(reservationKey, reservations), {
+    ...input, id_reserva: id, fecha_reserva: new Date().toISOString(), anticipo_requerido: calculateAdvance(input.costo_total),
+    fecha_inicio: dates.pickup, fecha_fin: dates.dropoff,
+  }]);
   return id;
 }
 
-export async function changeReservation(updated: Reservation, dates?: Dates) {
-  const current = await getReservations();
-  if (dates && updated.placa && !(await isVehicleAvailable(updated.placa, dates, updated.id_reserva))) throw new Error("unavailable");
-  if (dates) saveStored(scheduleKey, { ...readStored(scheduleKey, reservationDates), [updated.id_reserva]: dates });
-  const changed = dates ? { ...updated, fecha_reserva: dates.pickup.slice(0, 10), fecha_fin: dates.dropoff.slice(0, 10) } : updated;
-  saveStored(reservationKey, current.map((item) => item.id_reserva === updated.id_reserva ? changed : item));
+export async function changeReservation(updated: ReservationView | Reservation, dates?: Dates) {
+  if (dates && !(await isVehicleAvailable(updated.id_vehiculo, dates, updated.id_reserva))) throw new Error("unavailable");
+  const record = Object.fromEntries(Object.entries(updated).filter(([key]) => key !== "placa")) as unknown as Reservation;
+  const changed = dates ? { ...record, fecha_inicio: dates.pickup, fecha_fin: dates.dropoff } : record;
+  saveStored(reservationKey, readStored<Reservation[]>(reservationKey, reservations)
+    .map((item) => item.id_reserva === updated.id_reserva ? changed : item));
 }
 
 export async function getPayments() {
   requireDemo();
-  return readStored(paymentKey, payments);
+  return readStored<Payment[]>(paymentKey, payments);
 }
 
-export async function recordPayment(input: Omit<Payment, "id_pago" | "fecha_pago">) {
+export async function recordPayment(input: Omit<Payment, "id_pago" | "fecha_pago" | "id_factura">) {
   const reservations = await getReservations();
   const reservation = reservations.find(({ id_reserva }) => id_reserva === input.id_reserva);
   if (!reservation || reservation.estado === "cancelada" || !Number.isFinite(input.monto) || input.monto <= 0) throw new Error("invalidPayment");
   if (input.tipo_pago === "adelanto") {
     if (reservation.estado !== "pendiente de adelanto") throw new Error("invalidPayment");
-    if (input.monto < calculateAdvance(reservation.costo_total)) throw new Error("advanceTooLow");
+    if (input.monto < demoBookingAdvance(reservation)) throw new Error("advanceTooLow");
     const dates = await getReservationDates(reservation.id_reserva);
     if (!dates) throw new Error("missingDates");
     await changeReservation({ ...reservation, estado: "confirmada" }, dates);
   }
   const current = await getPayments();
   const id = Math.max(0, ...current.map(({ id_pago }) => id_pago)) + 1;
-  saveStored(paymentKey, [...current, { ...input, id_pago: id, fecha_pago: new Date().toISOString() }]);
+  saveStored(paymentKey, [...current, { ...input, id_pago: id, id_factura: null, fecha_pago: new Date().toISOString() }]);
 }
 
-export async function getIncidents() {
+export async function setPaymentInvoice(idPago: number, idFactura: number) {
+  const current = await getPayments();
+  saveStored(paymentKey, current.map((payment) => payment.id_pago === idPago ? { ...payment, id_factura: idFactura } : payment));
+}
+
+export async function getIncidents(): Promise<IncidentView[]> {
   requireDemo();
-  return readStored(incidentKey, incidents);
+  return readStored<Incident[]>(incidentKey, incidents).map(incidentView);
 }
 
-export async function reportIncident(input: Omit<(typeof incidents)[number], "id_incidente" | "fecha">, photos: File[] = []) {
+export async function reportIncident(
+  input: Pick<Incident, "id_vehiculo" | "tipo"> & Partial<Pick<Incident, "ubicacion" | "descripcion" | "monto" | "id_alquiler">>,
+  photos: File[] = [],
+) {
   requireDemo();
   const current = await getIncidents();
   const id = Math.max(0, ...current.map(({ id_incidente }) => id_incidente)) + 1;
   if (photos.length) await saveDraft(`incident-${id}`, photos.map((file) => ["photo", file]));
-  saveStored(incidentKey, [...current, { ...input, id_incidente: id, fecha: new Date().toISOString() }]);
+  saveStored(incidentKey, [...readStored<Incident[]>(incidentKey, incidents), {
+    id_incidente: id, id_vehiculo: input.id_vehiculo, tipo: input.tipo, fecha_hora: new Date().toISOString(),
+    ubicacion: input.ubicacion ?? null, descripcion: input.descripcion ?? null, monto: input.monto ?? null,
+    id_alquiler: input.id_alquiler ?? null,
+  }]);
   return id;
 }

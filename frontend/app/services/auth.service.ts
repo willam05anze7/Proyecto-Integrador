@@ -1,31 +1,23 @@
 import type {
+  CustomerRegistration,
+  EmployeeChanges,
   LoginCredentials,
   ManagedUser,
   NewUser,
   UserCatalogOption,
   UserProfile,
 } from "../models/auth";
+import { isUserProfile } from "../../lib/web-auth";
+import type { AuditEvent } from "../models/audit";
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000")
   .replace(/\/+$/, "");
 
 export class AuthApiError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, readonly payload?: unknown) {
     super(message);
     this.name = "AuthApiError";
   }
-}
-
-function isUserProfile(value: unknown): value is UserProfile {
-  if (typeof value !== "object" || value === null) return false;
-  const profile = value as Record<string, unknown>;
-  return (
-    typeof profile.id_usuario === "number" &&
-    typeof profile.nombre === "string" &&
-    typeof profile.usuario === "string" &&
-    typeof profile.rol === "string" &&
-    typeof profile.sucursal === "string"
-  );
 }
 
 function isManagedUser(value: unknown): value is ManagedUser {
@@ -35,6 +27,10 @@ function isManagedUser(value: unknown): value is ManagedUser {
     typeof user.id_usuario === "number" &&
     typeof user.nombre === "string" &&
     typeof user.usuario === "string" &&
+    (user.email === null || typeof user.email === "string") &&
+    typeof user.estado === "string" &&
+    typeof user.id_rol === "number" &&
+    typeof user.id_sucursal === "number" &&
     typeof user.rol === "string" &&
     typeof user.sucursal === "string"
   );
@@ -47,6 +43,10 @@ function isCatalogOption(value: unknown): value is UserCatalogOption {
 }
 
 export async function requestApi(path: string, init?: RequestInit): Promise<unknown> {
+  return requestJson(`${API_BASE_URL}/api/v1${path}`, init);
+}
+
+export async function requestJson(url: string, init?: RequestInit): Promise<unknown> {
   let response: Response;
   const headers = new Headers(init?.headers);
   const isFormData = typeof FormData !== "undefined" && init?.body instanceof FormData;
@@ -55,7 +55,7 @@ export async function requestApi(path: string, init?: RequestInit): Promise<unkn
   }
 
   try {
-    response = await fetch(`${API_BASE_URL}/api/v1${path}`, {
+    response = await fetch(url, {
       ...init,
       credentials: "include",
       headers,
@@ -71,6 +71,7 @@ export async function requestApi(path: string, init?: RequestInit): Promise<unkn
   }
 
   let payload: unknown;
+  if (response.status === 204) return undefined;
   try {
     payload = await response.json();
   } catch {
@@ -85,42 +86,27 @@ export async function requestApi(path: string, init?: RequestInit): Promise<unkn
       typeof payload.detail === "string"
         ? payload.detail
         : "No se pudo completar la solicitud.";
-    throw new AuthApiError(detail, response.status);
+    throw new AuthApiError(detail, response.status, payload);
   }
 
   return payload;
 }
 
 export async function login(credentials: LoginCredentials): Promise<UserProfile> {
-  const payload = await requestApi("/auth/login", {
+  const payload = await requestJson("/api/auth/login", {
     method: "POST",
-    body: JSON.stringify({
-      usuario: credentials.username,
-      password: credentials.password,
-      remember_me: credentials.rememberMe,
-    }),
+    body: JSON.stringify(credentials),
   });
 
   if (typeof payload !== "object" || payload === null || !("user" in payload) || !isUserProfile(payload.user)) {
     throw new AuthApiError("El backend no devolvió un perfil de usuario válido.", 502);
   }
 
-  return payload.user;
-}
-
-export async function register(account: { nombre: string; usuario: string; password: string }): Promise<UserProfile> {
-  const payload = await requestApi("/auth/register", {
-    method: "POST",
-    body: JSON.stringify(account),
-  });
-  if (typeof payload !== "object" || payload === null || !("user" in payload) || !isUserProfile(payload.user)) {
-    throw new AuthApiError("El backend no devolvió un perfil de usuario válido.", 502);
-  }
   return payload.user;
 }
 
 export async function getCurrentUser(): Promise<UserProfile> {
-  const payload = await requestApi("/auth/me", { method: "GET" });
+  const payload = await requestJson("/api/auth/me", { method: "GET", cache: "no-store" });
   if (!isUserProfile(payload)) {
     throw new AuthApiError("El backend no devolvió un perfil de usuario válido.", 502);
   }
@@ -128,14 +114,34 @@ export async function getCurrentUser(): Promise<UserProfile> {
 }
 
 export async function logout(): Promise<void> {
-  await requestApi("/auth/logout", { method: "POST" });
+  await requestJson("/api/auth/logout", { method: "POST" });
+}
+
+export async function recoverPassword(email: string): Promise<void> {
+  await requestJson("/api/auth/recover", { method: "POST", body: JSON.stringify({ email }) });
+}
+
+export async function resetPassword(token_hash: string, password: string): Promise<void> {
+  await requestJson("/api/auth/reset-password", { method: "POST", body: JSON.stringify({ token_hash, password }) });
+}
+
+export async function recordSessionActivity(): Promise<void> {
+  await requestJson("/api/auth/activity", { method: "POST" });
+}
+
+export async function listAuditEvents(filters: URLSearchParams): Promise<AuditEvent[]> {
+  const payload = await requestJson(`/api/audit-events?${filters}`, { cache: "no-store" });
+  if (!Array.isArray(payload) || payload.some((event) => typeof event?.id !== "string")) {
+    throw new AuthApiError("La bitácora devolvió una respuesta inválida.", 502);
+  }
+  return payload as AuditEvent[];
 }
 
 export async function getUserManagementOptions(): Promise<{
   roles: UserCatalogOption[];
   sucursales: UserCatalogOption[];
 }> {
-  const payload = await requestApi("/users/options", { method: "GET" });
+  const payload = await requestJson("/api/users/options", { cache: "no-store" });
   if (
     typeof payload !== "object" ||
     payload === null ||
@@ -151,17 +157,45 @@ export async function getUserManagementOptions(): Promise<{
   return { roles: payload.roles, sucursales: payload.sucursales };
 }
 
-export async function listManagedUsers(): Promise<ManagedUser[]> {
-  const payload = await requestApi("/users", { method: "GET" });
+export async function listManagedUsers(search = "", offset = 0, limit = 100): Promise<ManagedUser[]> {
+  const params = new URLSearchParams({ q: search, offset: String(offset), limit: String(limit) });
+  const payload = await requestJson(`/api/users?${params}`, { cache: "no-store" });
   if (!Array.isArray(payload) || !payload.every(isManagedUser)) {
     throw new AuthApiError("El backend devolvió una lista de usuarios inválida.", 502);
   }
   return payload;
 }
 
-export async function createManagedUser(user: NewUser): Promise<void> {
-  await requestApi("/users", {
-    method: "POST",
-    body: JSON.stringify(user),
+export async function registerCustomer(data: CustomerRegistration): Promise<void> {
+  await requestJson("/api/auth/register", { method: "POST", body: JSON.stringify(data) });
+}
+
+export async function acceptInvitation(token_hash: string, password: string): Promise<void> {
+  await requestJson("/api/auth/accept-invitation", {
+    method: "POST", body: JSON.stringify({ token_hash, password }),
   });
+}
+
+async function employeeRequest(path: string, method: "GET" | "POST" | "PATCH", body?: object) {
+  const payload = await requestJson(`/api/users${path}`, {
+    method, cache: "no-store", body: body && JSON.stringify(body),
+  });
+  if (!isManagedUser(payload)) throw new AuthApiError("El backend devolvió un empleado inválido.", 502);
+  return payload;
+}
+
+export function createManagedUser(user: NewUser) {
+  return employeeRequest("", "POST", user);
+}
+
+export function getManagedUser(id: number) {
+  return employeeRequest(`/${id}`, "GET");
+}
+
+export function updateManagedUser(id: number, data: EmployeeChanges) {
+  return employeeRequest(`/${id}`, "PATCH", data);
+}
+
+export function updateEmployeeStatus(id: number, estado: "activo" | "inactivo") {
+  return employeeRequest(`/${id}/status`, "PATCH", { estado });
 }

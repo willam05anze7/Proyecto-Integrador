@@ -2,6 +2,9 @@ fastapi
 uvicorn[standard]
 supabase
 PyJWT
+cryptography
 python-dotenv
+tzdata
 httpx
 python-multipart
+Pillow

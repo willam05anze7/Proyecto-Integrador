@@ -9,6 +9,7 @@ import { SearchForm } from "./search";
 import { VehicleCard } from "./vehicle-card";
 
 const bookingSteps = ["Elige un vehículo", "Prepara tu reserva", "Registra el adelanto"];
+const weekdays = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
 
 export function Home() {
   const { t } = usePreferences();
@@ -45,8 +46,8 @@ export function Home() {
           const hours = catalog.value?.hours.filter((item) => item.id_sucursal === branch.id_sucursal);
           return <article key={branch.id_sucursal} className="panel-card">
             <h3>{branch.nombre}</h3><p>{branch.direccion}</p>
-            {hours?.map((hour) => <p key={hour.id_horario}>{t(hour.dia_inicio)} – {t(hour.dia_fin)} · {hour.hora_apertura}–{hour.hora_cierre}</p>)}
-            {branch.telefono && <a href={`tel:${branch.telefono}`}>{branch.telefono}</a>}
+            {branch.horario_atencion && <p>{branch.horario_atencion}</p>}
+            {hours?.filter((hour) => !hour.cerrado).map((hour) => <p key={hour.id_horario}>{t(weekdays[hour.dia_semana - 1])} · {hour.hora_apertura}–{hour.hora_cierre}</p>)}
           </article>;
         })}</div>
       </section>

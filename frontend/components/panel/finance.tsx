@@ -2,12 +2,18 @@
 
 import { useState, type FormEvent } from "react";
 import { getInvoices, getReceivables, issueInvoice } from "../../app/services/finance.service";
+import { USE_MOCKS } from "../../app/services/catalog.service";
 import { formatMoney } from "../../lib/format";
 import { usePreferences } from "../layout/preferences";
 import { ResourceState } from "../ui/resource-state";
 import { useResource } from "../ui/use-resource";
+import { RemoteInvoices, RemoteReceivables } from "./remote-finance";
 
 export function InvoicePanel({ permission }: { permission: "read" | "issue" }) {
+  return USE_MOCKS ? <DemoInvoices permission={permission} /> : <RemoteInvoices canIssue={permission === "issue"} />;
+}
+
+function DemoInvoices({ permission }: { permission: "read" | "issue" }) {
   const { t, error } = usePreferences();
   const resource = useResource(getInvoices);
   const [message, setMessage] = useState("");
@@ -52,7 +58,11 @@ export function InvoicePanel({ permission }: { permission: "read" | "issue" }) {
   </div>;
 }
 
-export function ReceivablesPanel() {
+export function ReceivablesPanel({ approvesCredit = false, collects = false }: { approvesCredit?: boolean; collects?: boolean }) {
+  return USE_MOCKS ? <DemoReceivables /> : <RemoteReceivables approvesCredit={approvesCredit} collects={collects} />;
+}
+
+function DemoReceivables() {
   const { t } = usePreferences();
   const resource = useResource(getReceivables);
   if (!resource.value || resource.failed) return <ResourceState {...resource} />;

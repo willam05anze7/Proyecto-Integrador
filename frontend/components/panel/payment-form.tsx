@@ -1,24 +1,30 @@
 "use client";
 
 import { useCallback, useState, type FormEvent } from "react";
+import { USE_MOCKS } from "../../app/services/catalog.service";
 import { getReservations, recordPayment } from "../../app/services/rental.service";
 import type { Session } from "../../app/services/session.service";
-import { canAccess, type Module } from "../../lib/permissions";
+import { puedeGestionar, type Module } from "../../lib/permissions";
 import { usePreferences } from "../layout/preferences";
 import { ResourceState } from "../ui/resource-state";
 import { useResource } from "../ui/use-resource";
+import { RemotePayments } from "./remote-finance";
 
 const methods = ["Efectivo", "Tarjeta", "Transferencia", "QR"];
 const concepts = ["Adelanto", "Parcial", "Final", "Cargo"];
 
-export function PaymentForm({ session, module, refresh }: { session: Session; module: Module; refresh: () => void }) {
+export function PaymentForm({ session, module, refresh }: { session: Session; module: Module; refresh?: () => void }) {
+  return USE_MOCKS ? <DemoPaymentForm session={session} module={module} refresh={refresh} /> : <RemotePayments role={session.role} />;
+}
+
+function DemoPaymentForm({ session, module, refresh }: { session: Session; module: Module; refresh?: () => void }) {
   const { t, error } = usePreferences();
   const load = useCallback(async () => (await getReservations()).filter(({ estado }) => estado !== "cancelada"), []);
   const resource = useResource(load);
   const [message, setMessage] = useState("");
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const canRecordGuarantee = canAccess(session.role, module, "guarantee");
+  const canRecordGuarantee = puedeGestionar(session.role, module);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -27,12 +33,12 @@ export function PaymentForm({ session, module, refresh }: { session: Session; mo
     const concept = String(data.get("concept"));
     setBusy(true);
     try {
-      await recordPayment({ id_reserva: Number(data.get("reservation")), id_usuario: session.userId,
+      await recordPayment({ id_reserva: Number(data.get("reservation")),
         monto: Number(data.get("amount")), tipo_pago: concept.toLowerCase(), concepto: concept, metodo_pago: String(data.get("method")) });
       form.reset();
       setFailed(false);
       setMessage(t("Registrado."));
-      refresh();
+      refresh?.();
     } catch (reason) { setFailed(true); setMessage(error(reason)); }
     finally { setBusy(false); }
   }

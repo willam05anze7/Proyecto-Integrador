@@ -24,7 +24,7 @@ Copy-Item .env.example .env
 python -m pip install -r requirements.txt
 ```
 
-Edita `backend\.env` y completa la URL de Supabase, una clave secreta de servidor y un secreto JWT. No pongas la clave secreta en `frontend/` ni la compartas por chat.
+Configura la URL, la clave pública y la clave de servicio de Supabase en `backend/.env`. La clave de servicio queda en el servidor.
 
 ## Iniciar el frontend
 
@@ -49,4 +49,4 @@ uvicorn app.main:app --reload
 
 La API estará en `http://127.0.0.1:8000`; su documentación está en `/docs`.
 
-El login usa las tablas propias descritas en [backend/README.md](./backend/README.md); no usa Supabase Auth.
+Para habilitar el acceso web por correo con Supabase Auth, sigue la configuración y el procedimiento del [README del backend](./backend/README.md).

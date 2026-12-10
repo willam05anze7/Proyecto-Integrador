@@ -10,3 +10,7 @@ export const DEMO_RULES = {
 } as const;
 export const HOUR_IN_MILLISECONDS = 3_600_000;
 export const DAY_IN_MILLISECONDS = 24 * HOUR_IN_MILLISECONDS;
+
+/** Cookie solo para la interfaz: la seguridad real la valida el backend en cada endpoint. */
+export const ROLE_COOKIE = "auto-card.role";
+export const ROLE_COOKIE_MAX_AGE = DEMO_RULES.inactivityMinutes * 60;

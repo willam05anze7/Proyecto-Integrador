@@ -1,6 +1,8 @@
-import { DEMO_RULES, HOUR_IN_MILLISECONDS } from "../../lib/constants";
-import { demoRoleIds, identifyRole, roles, type Role } from "../../lib/permissions";
-import { getCurrentUser, login, logout, register } from "./auth.service";
+import { DEMO_RULES, HOUR_IN_MILLISECONDS, ROLE_COOKIE, ROLE_COOKIE_MAX_AGE } from "../../lib/constants";
+import { demoRoleIds, roles, type Role } from "../../lib/permissions";
+import { profileRole } from "../../lib/web-auth";
+import type { UserProfile } from "../models/auth";
+import { AuthApiError, getCurrentUser, login, logout, recoverPassword } from "./auth.service";
 import { clearStored, readStored, saveStored } from "./browser-storage";
 import { USE_MOCKS } from "./catalog.service";
 import { saveClient } from "./rental.service";
@@ -12,24 +14,38 @@ const accountKey = "auto-card.accounts";
 const attemptKey = "auto-card.attempts";
 const minute = HOUR_IN_MILLISECONDS / 60;
 
+function writeRoleCookie(role: Role) {
+  if (typeof document === "undefined") return;
+  document.cookie = `${ROLE_COOKIE}=${role}; Path=/; Max-Age=${ROLE_COOKIE_MAX_AGE}; SameSite=Lax`;
+}
+
+function clearRoleCookie() {
+  if (typeof document === "undefined") return;
+  document.cookie = `${ROLE_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`;
+}
+
 function saveSession(session: Session, remember: boolean) {
   const item = JSON.stringify({ ...session, lastActivity: Date.now() });
   clearStored(sessionKey);
   window.sessionStorage.removeItem(sessionKey);
   const storage = remember ? window.localStorage : window.sessionStorage;
   storage.setItem(sessionKey, item);
+  writeRoleCookie(session.role);
   return session;
 }
 
 export async function getSession(): Promise<Session | undefined> {
   if (!USE_MOCKS) {
-    const profile = await getCurrentUser();
-    const role = identifyRole(profile.rol);
-    return role ? { name: profile.nombre, role, userId: profile.id_usuario } : undefined;
+    try {
+      return sessionFromProfile(await getCurrentUser());
+    } catch (error) {
+      if (error instanceof AuthApiError && [401, 403].includes(error.status)) return undefined;
+      throw error;
+    }
   }
   const temporary = window.sessionStorage.getItem(sessionKey);
   const stored = temporary ?? window.localStorage.getItem(sessionKey);
-  if (!stored) return undefined;
+  if (!stored) { clearRoleCookie(); return undefined; }
   const { lastActivity, ...session } = JSON.parse(stored) as Session & { lastActivity: number };
   if (Date.now() - lastActivity >= DEMO_RULES.inactivityMinutes * minute) {
     await signOut();
@@ -38,10 +54,22 @@ export async function getSession(): Promise<Session | undefined> {
   return saveSession(session, !temporary);
 }
 
+function sessionFromProfile(profile: UserProfile): Session {
+  const role = profileRole(profile);
+  if (!role) throw new Error("profileUnavailable");
+  return {
+    name: profile.nombre,
+    role,
+    userId: profile.id_perfil,
+    clientId: profile.tipo_perfil === "cliente" ? profile.id_perfil : undefined,
+  };
+}
+
 export async function signOut() {
   if (!USE_MOCKS) return logout();
   clearStored(sessionKey);
   window.sessionStorage.removeItem(sessionKey);
+  clearRoleCookie();
 }
 
 export async function enterDemo(role: Role) {
@@ -56,18 +84,40 @@ async function passwordDigest(password: string) {
 }
 
 export async function createAccount(input: { name: string; username: string; password: string }) {
-  if (!USE_MOCKS) return register({ nombre: input.name, usuario: input.username, password: input.password });
+  if (!USE_MOCKS) throw new Error("servicePending");
   const accounts = readStored<DemoAccount[]>(accountKey, []);
   if (accounts.some(({ usuario }) => usuario === input.username)) throw new Error("duplicateAccount");
   const [first, ...last] = input.name.trim().split(/\s+/);
-  const clientId = await saveClient({ id_cliente: 0, nombres: first, apellido_paterno: last.join(" "), tipo_cliente: "persona" });
+  const clientId = await saveClient({
+    id_cliente: 0, tipo_documento: "CI", numero_documento: `DEMO-${Date.now()}`,
+    nombre: first || input.username, apellido: last.join(" "), telefono: "",
+    email: `${input.username}@demo.local`, password: "", fecha_nacimiento: "", tipo_cliente: "persona",
+    numero_licencia: "", vencimiento_licencia: "", estado: "activo", limite_credito: null,
+    plazo_credito: null, auth_user_id: null,
+  });
   const password = await passwordDigest(input.password);
   saveStored(accountKey, [...accounts, { usuario: input.username, nombre: input.name, password, id_cliente: clientId }]);
   return saveSession({ name: input.name, userId: clientId + Object.keys(roles).length, clientId, role: "customer" }, false);
 }
 
+export async function requestPasswordRecovery(identifier: string) {
+  if (!identifier.trim()) throw new Error("missingEmail");
+  if (!USE_MOCKS) await recoverPassword(identifier.trim());
+}
+
 export async function signIn(input: { username: string; password: string; remember: boolean }) {
-  if (!USE_MOCKS) return login({ username: input.username, password: input.password, rememberMe: input.remember });
+  if (!USE_MOCKS) {
+    try {
+      return sessionFromProfile(await login({ email: input.username, password: input.password }));
+    } catch (error) {
+      if (!(error instanceof AuthApiError)) throw error;
+      if (error.status === 401) throw new Error("invalidEmailCredentials");
+      if (error.status === 403) throw new Error("profileUnavailable");
+      if (error.status === 422) throw new Error("invalidLoginInput");
+      if (error.status === 429) throw new Error("loginRateLimited");
+      throw new Error("authUnavailable");
+    }
+  }
   const attempts = readStored<Record<string, { failures: number; until: number }>>(attemptKey, {});
   const previous = Object.hasOwn(attempts, input.username) ? attempts[input.username] : undefined;
   if (previous && previous.until > Date.now()) throw new Error("accountLocked");

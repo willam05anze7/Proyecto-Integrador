@@ -1,8 +1,13 @@
 ﻿export const TIME_ZONE = "America/La_Paz";
 export const LOCAL_OFFSET = "-04:00";
 
-export function formatMoney(amount: number) {
-  return `Bs. ${new Intl.NumberFormat("es-BO", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount)}`;
+export function formatMoney(amount: number | string) {
+  const formatter = new Intl.NumberFormat("es-BO", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (typeof amount === "number") return `Bs. ${formatter.format(amount)}`;
+  if (!/^\d+(\.\d{1,2})?$/.test(amount)) return "Bs. —";
+  const [whole, fraction = ""] = amount.split(".");
+  const parts = formatter.formatToParts(BigInt(whole));
+  return `Bs. ${parts.map((part) => part.type === "fraction" ? fraction.padEnd(2, "0") : part.value).join("")}`;
 }
 
 export function formatDateTime(date: Date) {

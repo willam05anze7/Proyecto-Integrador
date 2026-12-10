@@ -1,126 +1,116 @@
-import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Annotated
 
-import httpx
-from fastapi import APIRouter, Depends, HTTPException, status
-from postgrest.exceptions import APIError
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
-from app.api.dependencies import get_admin_user_id
+from app.api.account_errors import ACCOUNT_ERRORS, account_error
+from app.api.dependencies import (
+    get_account_provisioning, get_identity_provider, require_account_writes, require_permission,
+)
+from app.core.config import get_settings
 from app.core.database import get_supabase_client
+from app.core.supabase_auth import SupabaseAuth
+from app.models.user import UserProfile
 from app.repositories.user_management_repository import UserManagementRepository
 from app.repositories.user_repository import UserRelationNotFoundError
-from app.schemas.auth import MessageResponse
 from app.schemas.managed_user import (
-    CatalogOptionResponse,
-    CreateManagedUserRequest,
-    ManagedUserResponse,
-    UserManagementOptionsResponse,
+    CreateManagedUserRequest, ManagedUserResponse, UpdateEmployeeStatus,
+    UpdateManagedUserRequest, UserManagementOptionsResponse,
 )
+from app.services.account_provisioning import AccountProvisioning
+from app.services.authorization import allows
 from app.services.user_management_service import (
-    InvalidUserAssignmentError,
-    UserManagementService,
-    UsernameAlreadyExistsError,
+    EmployeeNotFoundError, InvalidUserAssignmentError, UserManagementService,
 )
 
-logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/users", tags=["Usuarios"])
+EmployeeId = Annotated[int, Path(gt=0, le=2147483647)]
+ReadEmployees = Annotated[UserProfile, Depends(require_permission("employees", "read"))]
 
 
 def get_user_management_service() -> UserManagementService:
     return UserManagementService(UserManagementRepository(get_supabase_client()))
 
 
-def _handle_database_error(error: Exception) -> HTTPException:
-    logger.exception("User management database request failed.")
-    if isinstance(error, APIError) and getattr(error, "code", None) == "23505":
-        return HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Ya existe un usuario con ese nombre de usuario.",
-        )
-    if isinstance(error, APIError):
-        return HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="No se pudo consultar la base de datos. Revisa las tablas y permisos.",
-        )
-    return HTTPException(
-        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-        detail="No se pudo conectar con Supabase.",
-    )
+@contextmanager
+def handle_user_errors() -> Iterator[None]:
+    try:
+        yield
+    except EmployeeNotFoundError as error:
+        raise HTTPException(404, "Empleado no encontrado.") from error
+    except InvalidUserAssignmentError as error:
+        raise HTTPException(422, "Selecciona un rol y una sucursal vigentes.") from error
+    except UserRelationNotFoundError as error:
+        raise HTTPException(409, "El empleado tiene una asignación inconsistente.") from error
+    except ACCOUNT_ERRORS as error:
+        raise account_error(error) from error
 
 
 @router.get("/options", response_model=UserManagementOptionsResponse)
 def get_user_options(
-    _: int = Depends(get_admin_user_id),
-    service: UserManagementService = Depends(get_user_management_service),
-) -> UserManagementOptionsResponse:
-    try:
+    _: ReadEmployees, service: UserManagementService = Depends(get_user_management_service),
+):
+    with handle_user_errors():
         roles, branches = service.get_options()
-    except APIError as error:
-        raise _handle_database_error(error) from error
-    except httpx.HTTPError as error:
-        raise _handle_database_error(error) from error
-    return UserManagementOptionsResponse(
-        roles=[CatalogOptionResponse(id=item.id, nombre=item.nombre) for item in roles],
-        sucursales=[
-            CatalogOptionResponse(id=item.id, nombre=item.nombre) for item in branches
-        ],
-    )
+        return {"roles": roles, "sucursales": branches}
 
 
 @router.get("", response_model=list[ManagedUserResponse])
 def list_users(
-    _: int = Depends(get_admin_user_id),
+    _: ReadEmployees,
     service: UserManagementService = Depends(get_user_management_service),
-) -> list[ManagedUserResponse]:
-    try:
-        users = service.list_users()
-    except APIError as error:
-        raise _handle_database_error(error) from error
-    except httpx.HTTPError as error:
-        raise _handle_database_error(error) from error
-    except UserRelationNotFoundError as error:
-        logger.error("A managed user refers to a missing role or branch: %s", error)
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Hay usuarios con un rol o sucursal que ya no existe.",
-        ) from error
-    return [
-        ManagedUserResponse(
-            id_usuario=user.id_usuario,
-            nombre=user.nombre,
-            usuario=user.usuario,
-            rol=user.rol,
-            sucursal=user.sucursal,
-        )
-        for user in users
-    ]
+    q: str = Query("", max_length=100, pattern=r"^[\w @.+-]*$"),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=100),
+):
+    with handle_user_errors():
+        return service.list_users(q.strip(), offset, limit)
 
 
-@router.post("", response_model=MessageResponse, status_code=status.HTTP_201_CREATED)
+@router.get("/{user_id}", response_model=ManagedUserResponse)
+def get_user(
+    user_id: EmployeeId, _: ReadEmployees,
+    service: UserManagementService = Depends(get_user_management_service),
+):
+    with handle_user_errors():
+        return service.get_user(user_id)
+
+
+@router.post("", response_model=ManagedUserResponse, status_code=201)
 def create_user(
-    request: CreateManagedUserRequest,
-    _: int = Depends(get_admin_user_id),
+    data: CreateManagedUserRequest,
+    actor: UserProfile = Depends(require_permission("employees", "create")),
+    provisioning: AccountProvisioning = Depends(get_account_provisioning),
+    identity: SupabaseAuth = Depends(get_identity_provider),
     service: UserManagementService = Depends(get_user_management_service),
-) -> MessageResponse:
-    try:
-        service.create_user(
-            nombre=request.nombre,
-            usuario=request.usuario,
-            password=request.password,
-            role_id=request.id_rol,
-            branch_id=request.id_sucursal,
+):
+    with handle_user_errors():
+        return service.create_user(
+            actor.id_perfil, data.model_dump(), provisioning, identity, get_settings().supabase_service_role_key,
         )
-    except UsernameAlreadyExistsError as error:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Ya existe un usuario con ese nombre de usuario.",
-        ) from error
-    except InvalidUserAssignmentError as error:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=str(error),
-        ) from error
-    except APIError as error:
-        raise _handle_database_error(error) from error
-    except httpx.HTTPError as error:
-        raise _handle_database_error(error) from error
-    return MessageResponse(message="Usuario creado correctamente.")
+
+
+@router.patch("/{user_id}", response_model=ManagedUserResponse)
+def update_user(
+    user_id: EmployeeId, data: UpdateManagedUserRequest,
+    actor: UserProfile = Depends(require_permission("employees", "edit")),
+    _: None = Depends(require_account_writes),
+    service: UserManagementService = Depends(get_user_management_service),
+):
+    changes = data.model_dump(exclude_unset=True)
+    if {"id_rol", "id_sucursal"}.intersection(changes) and not allows(actor, "employees", "assign"):
+        raise HTTPException(403, "No tienes permiso para cambiar asignaciones.")
+    with handle_user_errors():
+        return service.update_user(actor.id_perfil, user_id, changes)
+
+
+@router.patch("/{user_id}/status", response_model=ManagedUserResponse)
+def update_status(
+    user_id: EmployeeId, data: UpdateEmployeeStatus,
+    actor: UserProfile = Depends(require_permission("employees", "status")),
+    _: None = Depends(require_account_writes),
+    service: UserManagementService = Depends(get_user_management_service),
+):
+    with handle_user_errors():
+        return service.update_user(actor.id_perfil, user_id, data.model_dump())

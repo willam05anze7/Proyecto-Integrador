@@ -4,17 +4,19 @@ import { useCallback, useState, type FormEvent } from "react";
 import type { Client } from "../../app/models/demo";
 import { getClients, saveClient } from "../../app/services/rental.service";
 import { TIME_ZONE } from "../../lib/format";
+import { USE_MOCKS } from "../../app/services/catalog.service";
 import { Access } from "../layout/access";
 import { usePreferences } from "../layout/preferences";
 import { ResourceState } from "../ui/resource-state";
 import { useResource } from "../ui/use-resource";
+import { RemoteCustomerProfile } from "./remote-customers";
 
 export function ProfilePage() {
-  return <Access area="customer">{(session) => <Profile clientId={session.clientId} />}</Access>;
+  return <Access area="customer">{(session) => USE_MOCKS ? <Profile clientId={session.clientId} /> : <RemoteCustomerProfile />}</Access>;
 }
 
 const fields = [
-  ["nombres", "Nombres", "text"], ["apellido_paterno", "Apellido paterno", "text"],
+  ["nombre", "Nombre", "text"], ["apellido", "Apellido", "text"],
   ["numero_documento", "Documento", "text"], ["telefono", "Teléfono", "tel"],
   ["email", "Correo", "email"], ["fecha_nacimiento", "Fecha de nacimiento", "date"],
   ["numero_licencia", "Licencia de conducir", "text"], ["vencimiento_licencia", "Vencimiento de licencia", "date"],
@@ -39,7 +41,7 @@ export function ClientForm({ client, afterSave }: { client: Client; afterSave?: 
   return <form className="panel-card stack" onSubmit={(event) => void submit(event)}>
     <h2>{t("Datos personales")}</h2>
     <div className="field-grid">{fields.map(([key, label, type]) => (
-      <label key={key}>{t(label)}<input name={key} type={type} defaultValue={client[key]} required={key === "nombres" || key === "apellido_paterno"} /></label>
+      <label key={key}>{t(label)}<input name={key} type={type} defaultValue={client[key]} required={key === "nombre" || key === "apellido"} /></label>
     ))}</div>
     {message && <p className={message.kind === "error" ? "error" : "status"} role={message.kind === "error" ? "alert" : "status"}>{message.text}</p>}
     <button className="button" disabled={busy}>{t("Guardar")}</button>

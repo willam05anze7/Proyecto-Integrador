@@ -5,7 +5,7 @@ import { usePreferences } from "../layout/preferences";
 
 export type SignatureHandle = { capture: () => Promise<Blob | undefined>; restore: (file: Blob) => void; clear: () => void };
 
-export const SignaturePad = forwardRef<SignatureHandle>(function SignaturePad(_, ref) {
+export const SignaturePad = forwardRef<SignatureHandle, { accept?: string }>(function SignaturePad({ accept = "image/*" }, ref) {
   const { t } = usePreferences();
   const canvas = useRef<HTMLCanvasElement>(null);
   const signing = useRef(false);
@@ -63,6 +63,6 @@ export const SignaturePad = forwardRef<SignatureHandle>(function SignaturePad(_,
       onPointerDown={(event) => draw(event, "start")} onPointerMove={(event) => draw(event, "move")}
       onPointerUp={() => { signing.current = false; }} onPointerCancel={() => { signing.current = false; }} />
     <button type="button" className="button secondary" onClick={clear}>{t("Borrar firma")}</button>
-    <label>{t("Adjuntar firma")}<input name="signature-file" type="file" accept="image/*" /></label>
+    <label>{t("Adjuntar firma")}<input name="signature-file" type="file" accept={accept} /></label>
   </div>;
 });

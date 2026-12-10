@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useCallback, useState, type FormEvent } from "react";
-import type { Reservation } from "../../app/models/demo";
+import type { ReservationView } from "../../app/models/demo";
 import { canAccess, type Role } from "../../lib/permissions";
-import { getVehicleByPlate, getVehicles, type CatalogVehicle } from "../../app/services/catalog.service";
+import { getVehicleByPlate, getVehicles, USE_MOCKS, type CatalogVehicle } from "../../app/services/catalog.service";
 import { changeReservation, getPayments, getReservationDates, getReservations } from "../../app/services/rental.service";
+import { findSeasonForDate } from "../../app/services/configuration.service";
 import { DEMO_RULES, HOUR_IN_MILLISECONDS } from "../../lib/constants";
 import { formatDateTime, formatMoney, readLocalDateTime } from "../../lib/format";
 import { quoteRental } from "../../lib/quotation";
@@ -15,9 +16,17 @@ import { usePreferences } from "../layout/preferences";
 import { ResourceState } from "../ui/resource-state";
 import { useResource } from "../ui/use-resource";
 import { IncidentForm } from "./incident-form";
+import { LiveReservations } from "./live-reservations";
 
 export function MyBookingsPage() {
-  return <Access area="customer">{(session) => <MyBookings clientId={session.clientId} />}</Access>;
+  return <Access area="customer" availableInRealMode>{(session) => USE_MOCKS
+    ? <MyBookings clientId={session.clientId} />
+    : <LiveMyBookings />}</Access>;
+}
+
+function LiveMyBookings() {
+  const { t } = usePreferences();
+  return <main className="container page narrow"><h1>{t("Mis reservas")}</h1><LiveReservations /></main>;
 }
 
 function MyBookings({ clientId }: { clientId?: number }) {
@@ -42,7 +51,7 @@ const actions = { "Modificar": "edit", "Extender": "extend", "Cancelar": "cancel
 type Action = keyof typeof actions;
 
 export function BookingRecord({ reservation, dates, refresh, staffRole }: {
-  reservation: Reservation; dates?: DateRange; refresh: () => void; staffRole?: Role;
+  reservation: ReservationView; dates?: DateRange; refresh: () => void; staffRole?: Role;
 }) {
   const { t, error } = usePreferences();
   const [action, setAction] = useState<Action>();
@@ -65,8 +74,9 @@ export function BookingRecord({ reservation, dates, refresh, staffRole }: {
     setMessage("");
     if (value === "Reemplazar vehículo") {
       try {
+        const current = reservation.placa ? await getVehicleByPlate(reservation.placa) : undefined;
         setReplacements((await getVehicles()).filter((vehicle) => vehicle.placa !== reservation.placa
-          && vehicle.id_categoria === reservation.id_categoria && vehicle.estado === "disponible" && vehicle.rate));
+          && vehicle.id_categoria === current?.id_categoria && vehicle.estado === "disponible" && vehicle.tarifa_dia > 0));
       } catch (reason) { setMessage(error(reason)); }
     }
     if (value !== "Cancelar") return;
@@ -92,10 +102,14 @@ export function BookingRecord({ reservation, dates, refresh, staffRole }: {
         if (action === "Extender" && dates && changes.dropoff <= dates.dropoff) throw new Error("dateOrder");
         const plate = action === "Reemplazar vehículo" ? String(data.get("replacement") ?? "") : reservation.placa;
         const vehicle = plate ? await getVehicleByPlate(plate) : undefined;
-        if (!vehicle?.rate || vehicle.id_categoria !== reservation.id_categoria) throw new Error("unavailable");
-        const quote = quoteRental({ ...changes, day: vehicle.rate.precio_dia, week: vehicle.rate.precio_semana, month: vehicle.rate.precio_mes,
-          extras: Math.max(0, reservation.costo_total - reservation.precio_aplicado), guarantee: vehicle.monto_garantia ?? 0 });
-        await changeReservation({ ...reservation, placa: vehicle.placa, costo_total: quote.total, precio_aplicado: quote.base }, changes);
+        const current = reservation.placa ? await getVehicleByPlate(reservation.placa) : undefined;
+        if (!vehicle || vehicle.tarifa_dia <= 0 || vehicle.id_categoria !== current?.id_categoria || vehicle.monto_garantia === undefined) throw new Error("unavailable");
+        const season = findSeasonForDate(changes.pickup);
+        const quote = quoteRental({ ...changes, day: vehicle.tarifa_dia, week: vehicle.tarifa_semana, month: vehicle.tarifa_mes,
+          extras: Math.max(0, reservation.costo_total - reservation.precio_aplicado), guarantee: vehicle.monto_garantia,
+          seasonPercent: season?.porcentaje_incremento });
+        await changeReservation({ ...reservation, id_vehiculo: vehicle.id_vehiculo, id_temporada: season?.id_temporada ?? null,
+          costo_total: quote.total, precio_aplicado: quote.base }, changes);
       }
       setAction(undefined);
       refresh();
@@ -110,11 +124,11 @@ export function BookingRecord({ reservation, dates, refresh, staffRole }: {
     {!cancelled && <div className="button-row">{allowedActions.map((item) => (
       <button className="button secondary" type="button" aria-expanded={item === action} key={item} onClick={() => void selectAction(item)}>{t(item)}</button>
     ))}</div>}
-    {action === "Reportar incidente" && reservation.placa && <IncidentForm plate={reservation.placa} />}
+    {action === "Reportar incidente" && <IncidentForm vehicleId={reservation.id_vehiculo} />}
     {action && action !== "Reportar incidente" && <form className="stack" key={action} onSubmit={(event) => void submit(event)}>
       {action === "Cancelar" ? <p>{t("Reembolso de demostración")}: {refund === undefined ? "…" : formatMoney(refund)}. {t("Se devuelve el adelanto si se cancela al menos {hours} horas antes de la recogida.").replace("{hours}", String(DEMO_RULES.refundableBeforeHours))}</p>
         : action === "Reemplazar vehículo" ? <label>{t("Vehículo")}<select name="replacement" required>
-          <option value="">{t("Elige un vehículo")}</option>{replacements.map((item) => <option key={item.placa} value={item.placa}>{item.model.marca} {item.model.nombre} · {item.placa}</option>)}
+          <option value="">{t("Elige un vehículo")}</option>{replacements.map((item) => <option key={item.placa} value={item.placa}>{item.model.marca} {item.model.nombre_modelo} · {item.placa}</option>)}
         </select></label> : <>
           {action === "Modificar" && <label>{t("Recogida")}<input name="pickup" type="datetime-local" defaultValue={dates?.pickup} required /></label>}
           <label>{t("Devolución")}<input name="dropoff" type="datetime-local" defaultValue={dates?.dropoff} required /></label>

@@ -6,7 +6,7 @@ import { usePreferences } from "../layout/preferences";
 
 const incidentTypes = ["Choque", "Pinchazo", "Pérdida de llaves", "Robo", "Batería", "Otros"];
 
-export function IncidentForm({ plate, onSaved }: { plate: string; onSaved?: () => void }) {
+export function IncidentForm({ vehicleId, onSaved }: { vehicleId: number; onSaved?: () => void }) {
   const { t, error } = usePreferences();
   const [message, setMessage] = useState("");
   const [failed, setFailed] = useState(false);
@@ -27,7 +27,7 @@ export function IncidentForm({ plate, onSaved }: { plate: string; onSaved?: () =
     setBusy(true);
     try {
       const photos = data.getAll("photos").filter((value): value is File => value instanceof File && value.size > 0);
-      await reportIncident({ placa: plate, tipo: String(data.get("type")), descripcion: String(data.get("description")).trim(), ubicacion: location.trim() }, photos);
+      await reportIncident({ id_vehiculo: vehicleId, tipo: String(data.get("type")), descripcion: String(data.get("description")).trim(), ubicacion: location.trim() }, photos);
       setFailed(false);
       setMessage(t("Registrado."));
       onSaved?.();
