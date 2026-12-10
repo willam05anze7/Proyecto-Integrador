@@ -131,7 +131,8 @@ const maintenanceFields: Field[] = [
   { key: "kind", label: "Tipo de mantenimiento", options: ["preventivo", "correctivo"] },
   { key: "scheduled_on", label: "Fecha programada", type: "date" },
   { key: "target_mileage", label: "Kilometraje objetivo", type: "number", optional: true },
-  { key: "urgent", label: "Urgente", type: "checkbox" }, { key: "description", label: "Descripción" },
+  { key: "urgent", label: "Urgente", type: "checkbox" }, { key: "oil_change", label: "Cambio de aceite", type: "checkbox" },
+  { key: "description", label: "Descripción" },
   { key: "estimate", label: "Costo estimado", type: "decimal", optional: true }, { key: "currency", label: "Moneda" },
 ];
 const approval: Field = { key: "authorization_id", label: "Autorización" };
@@ -148,11 +149,16 @@ function MaintenanceList({ rows }: { rows: MaintenanceRow[] }) {
   </li>)}</ul>;
 }
 
-function MaintenanceDetail({ record, manage }: { record: number; manage: boolean }) {
+function MaintenanceDetail({ record, manage, authorize }: { record: number; manage: boolean; authorize: boolean }) {
+  const { t } = usePreferences();
   const [version, setVersion] = useState(0);
   const refresh = () => setVersion(version + 1);
   return <Query<MaintenanceRow> key={version} path={`maintenances/${record}`}>{(row) => <>
     <MaintenanceList rows={[row]} />
+    {authorize && row.autoruta_revision && !row.autoruta_started_at && (row.autorizacion_pendiente ?
+      <p role="status">{t("Ingreso a taller autorizado")}</p> :
+      <Form title="Autorizar ingreso a taller" path={`maintenances/${record}/authorize-entry`}
+        revision={row.autoruta_revision} fields={[]} refresh={refresh} />)}
     {manage && row.autoruta_revision && row.autoruta_completed_at && <Form title="Verificar salida de taller"
       path={`maintenances/${record}/release`} revision={row.autoruta_revision} fields={[]} refresh={refresh} />}
     {manage && row.autoruta_revision && !row.autoruta_completed_at && (row.autoruta_started_at ?
@@ -162,9 +168,11 @@ function MaintenanceDetail({ record, manage }: { record: number; manage: boolean
         <Form title="Actualizar mantenimiento" path={`maintenances/${record}`} method="PATCH" revision={row.autoruta_revision}
           values={{ vehicle_id: row.id_vehiculo, workshop_id: row.id_taller, kind: row.tipo_mantenimiento,
             scheduled_on: row.fecha_programada, estimate: row.costo_estimado, currency: row.autoruta_currency,
-            urgent: row.autoruta_urgent, description: row.autoruta_description, target_mileage: row.autoruta_target_mileage }}
+            urgent: row.autoruta_urgent, oil_change: row.autoruta_oil_change ?? false, description: row.autoruta_description,
+            target_mileage: row.autoruta_target_mileage }}
           fields={maintenanceFields} refresh={refresh} />
         <Form title="Ingresar a taller" path={`maintenances/${record}/start`} revision={row.autoruta_revision} refresh={refresh}
+          values={{ authorization_id: row.autorizacion_pendiente ?? null }}
           fields={[{ key: "mileage", label: "Kilometraje", type: "number" }, { key: "expected_exit", label: "Salida prevista", type: "date" }, approval]} />
       </>)}
   </>}</Query>;
@@ -194,7 +202,7 @@ export function RemoteWorkshop({ role }: { role: Role }) {
     <section className="panel-card stack"><h2>{t("Mantenimientos")}</h2>
       <Page<MaintenanceRow> key={version} path="maintenances">{(rows) => <MaintenanceList rows={rows} />}</Page>
     </section>
-    <SearchRecord label="Mantenimiento">{(record) => <MaintenanceDetail key={record} record={record} manage={role === "maintenance"} />}</SearchRecord>
+    <SearchRecord label="Mantenimiento">{(record) => <MaintenanceDetail key={record} record={record} manage={role === "maintenance"} authorize={role === "owner"} />}</SearchRecord>
     <SearchRecord label="Vehículo">{(record) => <div key={record} className="stack">
       <Query<Fitness> path={`vehicles/${record}/fitness`}>{(row) => <p>{t("Aptitud")} · {t(row.status)}{" "}
         {[...row.reasons, ...row.missing.map((reason) => `${t("Sin verificar")}: ${reason}`)].join(" · ")}</p>}</Query>
@@ -324,7 +332,15 @@ function IncidentDetail({ record, manage, report, canReadCharges, canReadEvidenc
     {manage && row.autoruta_state === "abierto" && <>
       <Form title="Dar seguimiento" method="PATCH" path={`incidents/${record}`} revision={row.autoruta_revision}
         fields={[{ key: "notes", label: "Observaciones" }, { key: "maintenance_id", label: "Mantenimiento", type: "number", optional: true }]} refresh={refresh} />
-      <Form title="Determinar cargo" path={`incidents/${record}/charges`} revision={row.autoruta_revision} fields={[approval]} refresh={refresh} />
+      <Form title="Determinar cargo" path={`incidents/${record}/charge-approval`} revision={row.autoruta_revision} refresh={refresh}
+        fields={[{ key: "status", label: "Resultado", options: ["calculado", "no_aplicable"] },
+          { key: "currency", label: "Moneda", optional: true },
+          { key: "repair_cost", label: "Costo de reparación", type: "decimal", optional: true },
+          { key: "insurance_coverage", label: "Cobertura del seguro", type: "decimal", optional: true },
+          { key: "exclusion_verified", label: "Exclusión del seguro verificada", type: "checkbox" },
+          { key: "exclusion_reason", label: "Motivo de exclusión", options: ["", "licencia_vencida", "alcohol", "conductor_no_registrado"] },
+          { key: "lost_income", label: "Lucro cesante", type: "decimal", optional: true },
+          { key: "administrative_charge", label: "Cargo administrativo (multas)", type: "decimal", optional: true }]} />
       <Form title="Cerrar incidente" path={`incidents/${record}/resolve`} revision={row.autoruta_revision} fields={[]} refresh={refresh} />
     </>}
   </>}</Query>;

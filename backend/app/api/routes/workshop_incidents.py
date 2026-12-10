@@ -1,4 +1,5 @@
 ﻿from typing import Annotated
+from uuid import NAMESPACE_URL, uuid5
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -11,7 +12,7 @@ from app.core.database import get_supabase_client
 from app.models.user import UserProfile
 from app.repositories.workshop_incident_repository import WorkshopIncidentRepository
 from app.schemas.workshop_incidents import (
-    FineInput, IncidentChargeInput, IncidentFollowup, IncidentInput, MaintenanceComplete,
+    FineInput, IncidentChargeApproval, IncidentChargeInput, IncidentFollowup, IncidentInput, MaintenanceComplete,
     MaintenanceInput, MaintenanceStart, MaintenanceUpdate, OperationalInput, PartInput, PartUse, Transition,
     WorkshopInput, WorkshopUpdate,
 )
@@ -101,6 +102,11 @@ def update_maintenance(response: Response, actor: Maintainer, item: RecordId, bo
     return execute(response, actor, "maintenance", "update_maintenance", item=item, body=body)
 
 
+@router.post("/maintenances/{item}/authorize-entry")
+def authorize_entry(response: Response, actor: WorkshopManager, item: RecordId, body: Transition):
+    return execute(response, actor, "maintenance", "authorize_entry", item=item, body=body)
+
+
 @router.post("/maintenances/{item}/start")
 def start(response: Response, actor: Maintainer, item: RecordId, body: MaintenanceStart):
     return execute(response, actor, "maintenance", "start", item=item, body=body)
@@ -184,6 +190,19 @@ def charges(response: Response, actor: ChargeReader, item: RecordId, offset: Off
 @router.post("/incidents/{item}/charges")
 def determine_charge(response: Response, actor: Investigator, item: RecordId, body: IncidentChargeInput):
     return execute(response, actor, "incident", "determine_charge", item=item, body=body)
+
+
+@router.post("/incidents/{item}/charge-approval")
+def approve_charge(response: Response, actor: Investigator, item: RecordId, body: IncidentChargeApproval):
+    """RN023/RN024: el Administrador aprueba los importes y el cargo queda determinado con esa aprobación."""
+    approved = execute(response, actor, "incident", "approve_charge", item=item, body=body)
+    if not isinstance(approved, dict) or not approved.get("authorization_id"):
+        raise HTTPException(503, {"code": "fuente_operativa_no_disponible"}, headers=NO_STORE)
+    determination = IncidentChargeInput(
+        key=uuid5(NAMESPACE_URL, f"autoruta:incident-charge:{body.key}"),
+        revision=approved["autoruta_revision"], authorization_id=approved["authorization_id"],
+    )
+    return execute(response, actor, "incident", "determine_charge", item=item, body=determination)
 
 
 @router.get("/incidents/{item}/evidence")

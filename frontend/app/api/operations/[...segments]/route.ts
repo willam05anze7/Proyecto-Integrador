@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { WEB_SESSION_COOKIE } from "../../../../lib/web-auth";
-import { boundedBody, requestBackend } from "../../../../lib/web-auth-server";
+import { boundedBody, hasSameOrigin, requestBackend } from "../../../../lib/web-auth-server";
 
 const id = /^[1-9]\d{0,9}$/;
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -29,7 +29,7 @@ async function forward(request: NextRequest, { params }: Context) {
   const token = request.cookies.get(WEB_SESSION_COOKIE)?.value;
   if (!token) return fail(401, "Inicia sesión para continuar.");
   const origin = request.headers.get("origin");
-  if (method === "POST" && origin !== request.nextUrl.origin) return fail(403, "Origen de la solicitud no autorizado.");
+  if (method === "POST" && !hasSameOrigin(request, origin)) return fail(403, "Origen de la solicitud no autorizado.");
   const multipart = segments[0] === "operation-evidence" && method === "POST";
   const contentType = request.headers.get("content-type") ?? "";
   if (method === "POST" && contentType.split(";")[0] !== (multipart ? "multipart/form-data" : "application/json")) {

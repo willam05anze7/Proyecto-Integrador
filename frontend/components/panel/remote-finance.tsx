@@ -3,7 +3,8 @@
 import { useCallback, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   FinancialRequestError, methods, paymentKinds, remoteFinance,
-  type AccreditAdvance, type GuaranteeMovement, type Method, type MovementIntent, type PaymentKind, type PaymentReceipt,
+  type AccreditAdvance, type DisbursementIntent, type DisbursementReceipt, type GuaranteeMovement, type Method, type MovementIntent, type PaymentKind, type PaymentReceipt,
+  type ClosingIntent, type CompanyInvoiceIntent, type ReceivableCollection, type SettlementCharge, type SettlementConfirmation, type SettlementPlan, type SettlementReceipt,
 } from "../../app/services/remote-finance.service";
 import type { Role } from "../../lib/permissions";
 import { usePreferences } from "../layout/preferences";
@@ -73,17 +74,168 @@ function PaymentHistory({ id }: { id: number }) {
   </li>)}</ul>}</Page>;
 }
 
-function GuaranteeHistory({ id }: { id: number }) {
+function GuaranteeHistory({ id, cashier }: { id: number; cashier: boolean }) {
   const { t } = usePreferences();
-  const balance = useCallback(() => remoteFinance.guarantee(id), [id]);
-  const load = useCallback((offset: number) => remoteFinance.movements(id, offset), [id]);
+  const [version, setVersion] = useState(0);
+  // La versión vuelve a consultar custodia y movimientos después de cada acreditación.
+  const balance = useCallback(() => (void version, remoteFinance.guarantee(id)), [id, version]);
+  const load = useCallback((offset: number) => (void version, remoteFinance.movements(id, offset)), [id, version]);
+  const disbursements = useCallback((offset: number) => remoteFinance.guaranteeDisbursements(id, offset), [id]);
   return <>
-    <Read load={balance}>{(row) => <p>{t("Garantía exigida")} {row.required} {row.currency} · {t("Custodia")} {row.in_custody} {row.currency} · {t("Pendiente")} {row.outstanding} {row.currency}</p>}</Read>
-    <Page load={load}>{(rows) => <ul className="records">{rows.map((row) => <li key={row.movement_id}>
-      <span>{row.receipt_number} · {t(row.nature)} · {t(labels[row.method])} · {t(labels[row.accreditation])}</span>
+    <Read key={`balance-${version}`} load={balance}>{(row) => <p>{t("Garantía exigida")} {row.required} {row.currency} · {t("Custodia")} {row.in_custody} {row.currency} · {t("Pendiente")} {row.outstanding} {row.currency}</p>}</Read>
+    <Page key={`movements-${version}`} load={load}>{(rows) => <ul className="records">{rows.map((row) => <li key={row.movement_id}>
+      <span>{row.receipt_number} · {t(row.nature)} · {t(labels[row.method])} · {t(labels[row.accreditation])}
+        {row.accreditation_receipt ? ` · ${row.accreditation_receipt}` : ""}</span>
       <strong>{row.amount} {row.currency}</strong>
+      {cashier && row.nature === "aporte" && row.accreditation === "registrado" &&
+        <GuaranteeAccreditation reservation={id} movement={row.movement_id} method={row.method}
+          onAccredited={() => setVersion((value) => value + 1)} />}
+      {cashier && row.nature === "aporte" && row.accreditation === "acreditado" &&
+        <DisbursementForm reservation={id} method={row.method} contribution={row.movement_id} />}
     </li>)}</ul>}</Page>
+    <h3>{t("Comprobantes de devolución de garantía")}</h3>
+    <Page load={disbursements}>{(rows) => <DisbursementReceipts rows={rows} />}</Page>
   </>;
+}
+
+function GuaranteeAccreditation({ reservation, movement, method, onAccredited }: {
+  reservation: number; movement: string; method: Method; onAccredited: () => void;
+}) {
+  const load = useCallback(() => remoteFinance.summary(reservation), [reservation]);
+  return <Read load={load}>{(row) => row.writes_enabled && row.state === "confirmada" &&
+    <GuaranteeAccreditationSubmission reservation={reservation} revision={row.revision}
+      movement={movement} method={method} onAccredited={onAccredited} />
+  }</Read>;
+}
+
+function GuaranteeAccreditationSubmission({ reservation, revision, movement, method, onAccredited }: {
+  reservation: number; revision: string; movement: string; method: Method; onAccredited: () => void;
+}) {
+  const { t } = usePreferences();
+  const pending = useRef<AccreditAdvance | undefined>(undefined);
+  const sending = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<unknown>();
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (sending.current) return;
+    const data = new FormData(event.currentTarget);
+    sending.current = true;
+    setBusy(true);
+    setFailure(undefined);
+    try {
+      if (!pending.current) {
+        let evidence: string | undefined;
+        if (method !== "efectivo") {
+          const file = data.get("evidence");
+          if (!(file instanceof File) || file.size === 0 || file.size > 131072) throw new FinancialRequestError(413);
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          evidence = btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(""));
+        }
+        pending.current = { expected_revision: revision, idempotency_key: crypto.randomUUID(), evidence_pdf: evidence };
+      }
+      await remoteFinance.accreditGuarantee(reservation, movement, pending.current);
+      pending.current = undefined;
+      onAccredited();
+    } catch (reason) {
+      setFailure(reason);
+      if (reason instanceof FinancialRequestError && reason.status < 500) pending.current = undefined;
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+  }
+
+  return <form className="stack" onSubmit={submit}>
+    <fieldset className="field-grid" disabled={busy || !!pending.current}>
+      {method !== "efectivo" && <label>{t("Conciliación PDF de la garantía (máximo 128 KiB)")}
+        <input name="evidence" type="file" accept="application/pdf,.pdf" required />
+      </label>}
+      <label><input type="checkbox" required /> {t(method === "efectivo"
+        ? "Verifiqué el efectivo de la garantía recibido en caja."
+        : "Verifiqué la conciliación de la garantía con el medio de pago.")}</label>
+    </fieldset>
+    <button className="button" disabled={busy}>{t(pending.current ? "Reintentar" : "Acreditar garantía")}</button>
+    {failure !== undefined && <Failure reason={failure} />}
+  </form>;
+}
+
+function DisbursementReceipts({ rows }: { rows: DisbursementReceipt[] }) {
+  const { t } = usePreferences();
+  return <ul className="records">{rows.map((row) => <li key={row.disbursement_id}>
+    {row.receipt_number} · {t(labels[row.method])} · {row.amount} {row.currency}
+  </li>)}</ul>;
+}
+
+function DisbursementForm({ reservation, method, contribution, payment }: {
+  reservation: number; method: Method; contribution?: string; payment?: number;
+}) {
+  const load = useCallback(() => remoteFinance.summary(reservation), [reservation]);
+  return <Read load={load}>{(row) => row.writes_enabled && ["cancelada", "no presentada"].includes(row.state) &&
+    (contribution !== undefined || Number(row.advance_accredited) > 0) &&
+    <DisbursementSubmission reservation={reservation} revision={row.revision}
+      method={method} contribution={contribution} payment={payment} />
+  }</Read>;
+}
+
+function DisbursementSubmission({ reservation, revision, method, contribution, payment }: {
+  reservation: number; revision: string; method: Method; contribution?: string; payment?: number;
+}) {
+  const { t } = usePreferences();
+  const pending = useRef<DisbursementIntent | undefined>(undefined);
+  const sending = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<unknown>();
+  const [receipt, setReceipt] = useState("");
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (sending.current) return;
+    const data = new FormData(event.currentTarget);
+    sending.current = true;
+    setBusy(true);
+    setFailure(undefined);
+    try {
+      if (!pending.current) {
+        let evidence: string | undefined;
+        if (method !== "efectivo") {
+          const file = data.get("evidence");
+          if (!(file instanceof File) || file.size === 0 || file.size > 131072) throw new FinancialRequestError(413);
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          evidence = btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(""));
+        }
+        pending.current = { expected_revision: revision, idempotency_key: crypto.randomUUID(), evidence_pdf: evidence };
+      }
+      const result = payment !== undefined
+        ? await remoteFinance.recordRefund(payment, pending.current)
+        : contribution !== undefined
+        ? await remoteFinance.returnGuarantee(reservation, { ...pending.current, contribution_id: contribution })
+        : undefined;
+      if (!result) throw new FinancialRequestError(422);
+      setReceipt(`${result.receipt_number} · ${result.amount} ${result.currency}`);
+      pending.current = undefined;
+    } catch (reason) {
+      setFailure(reason);
+      if (reason instanceof FinancialRequestError && reason.status < 500) pending.current = undefined;
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+  }
+
+  if (receipt) return <p role="status">{t("Comprobante de egreso")} {receipt}</p>;
+  return <form className="stack" onSubmit={submit}>
+    <fieldset className="field-grid" disabled={busy || !!pending.current}>
+      {method !== "efectivo" && <label>{t("Comprobante PDF del egreso (máximo 128 KiB)")}
+        <input name="evidence" type="file" accept="application/pdf,.pdf" required />
+      </label>}
+      <label><input type="checkbox" required /> {t("Verifiqué que el egreso se realizó por el medio original.")}</label>
+    </fieldset>
+    <button className="button" disabled={busy}>{t(pending.current ? "Reintentar" :
+      contribution ? "Registrar devolución de garantía" : "Registrar reembolso")}</button>
+    {failure !== undefined && <Failure reason={failure} />}
+  </form>;
 }
 
 type Submission = { reservation: number; body: MovementIntent; kind: PaymentKind | "guarantee"; charge?: string };
@@ -129,7 +281,7 @@ function AdvanceAccreditation({ id, revision, onAccredited }: { id: number; revi
     }
   }
 
-  if (receipt) return <p role="status">{t("Adelanto acreditado")} · {receipt}</p>;
+  if (receipt) return <p role="status">{t("Pago acreditado")} · {receipt}</p>;
   return <form className="stack" onSubmit={submit}>
     <fieldset className="field-grid" disabled={busy || !!pending.current}>
       <label>{t("Identificador del pago")}<input name="payment" type="number" min={1} max={2147483647} required /></label>
@@ -137,7 +289,7 @@ function AdvanceAccreditation({ id, revision, onAccredited }: { id: number; revi
         <input name="evidence" type="file" accept="application/pdf,.pdf" /></label>
       <label><input type="checkbox" required /> {t("Verifiqué el efectivo recibido o la conciliación del pago.")}</label>
     </fieldset>
-    <button className="button" disabled={busy}>{t(pending.current ? "Reintentar" : "Acreditar adelanto")}</button>
+    <button className="button" disabled={busy}>{t(pending.current ? "Reintentar" : "Acreditar pago")}</button>
     {failure !== undefined && <Failure reason={failure} />}
   </form>;
 }
@@ -222,7 +374,8 @@ function MovementForm({ id, permittedGuarantee, cashier, changeRecord }: {
     {summary && !summary.writes_enabled && <p className="notice">{t("El registro financiero está deshabilitado.")}</p>}
     {failure !== undefined && <Failure reason={failure} retry={pending ? () => void send(pending) : undefined} />}
     {pending && <p role="status">{t("Conserva esta pantalla para reintentar con la misma clave.")}</p>}
-    {cashier && summary?.writes_enabled && (summary.state === "pendiente" || accreditationCompleted) &&
+    {cashier && summary?.writes_enabled &&
+      (["pendiente", "en curso", "finalizada"].includes(summary.state) || accreditationCompleted) &&
       <AdvanceAccreditation id={id} revision={summary.revision} onAccredited={() => {
         setAccreditationCompleted(true);
         resource.retry();
@@ -233,38 +386,195 @@ function MovementForm({ id, permittedGuarantee, cashier, changeRecord }: {
   </section>;
 }
 
-function RefundsAndReceipt({ id }: { id: number }) {
+function RefundsAndReceipt({ id, cashier }: { id: number; cashier: boolean }) {
   const { t } = usePreferences();
   const receipt = useCallback(() => remoteFinance.receipt(id), [id]);
-  const refunds = useCallback((offset: number) => remoteFinance.refunds(id, offset), [id]);
-  const entitlement = useCallback(() => remoteFinance.refundEntitlement(id), [id]);
+  const refunds = useCallback((offset: number) => remoteFinance.paymentDisbursements(id, offset), [id]);
   return <>
-    <Read load={receipt}>{(row) => <p>{t("Comprobante de pago")} {row.receipt_number} · {row.amount} {row.currency} · {t(labels[row.accreditation])}</p>}</Read>
+    <Read load={receipt}>{(row) => <>
+      <p>{t("Comprobante de pago")} {row.receipt_number} · {row.amount} {row.currency} · {t(labels[row.accreditation])}</p>
+      {cashier && row.kind === "adelanto" &&
+        <DisbursementForm reservation={row.reservation_id} method={row.method} payment={id} />}
+    </>}</Read>
     <h2>{t("Reembolsos")}</h2>
-    <Read load={entitlement}>{(row) => <p>{row.policy} · {t("Derecho reconocido")} {row.amount} {row.currency} ·{" "}
-      {t("Pendiente")} {row.pending} · {t("Devuelto")} {row.returned} · {t(labels[row.method])}
-      {row.reason && <> · {row.reason}</>}{row.authorization_id && <> · {t("Autorización")} {row.authorization_id}</>}
-    </p>}</Read>
-    <Page load={refunds}>{(rows) => <ul className="records">{rows.map((row) => <li key={row.refund_id}>
-      {row.receipt_number} · {row.policy} · {t(labels[row.method])} · {row.amount} {row.currency}
-      {row.authorizer_id !== null && <> · {t("Autorizador")} #{row.authorizer_id}</>}
-    </li>)}</ul>}</Page>
-    <p className="notice">{t("El registro de reembolsos depende de una autorización verificable.")}</p>
+    <Page load={refunds}>{(rows) => <DisbursementReceipts rows={rows} />}</Page>
   </>;
 }
 
-function Settlement({ id }: { id: number }) {
+function SettlementChargeForm({ charge, submit, disabled }: {
+  charge: SettlementCharge;
+  submit: (status: "calculado" | "no_aplicable", amount: string, reason: string) => void;
+  disabled: boolean;
+}) {
   const { t } = usePreferences();
-  const load = useCallback(() => remoteFinance.settlement(id), [id]);
-  return <Read load={load}>{(row) => <>
-    <p>#{row.rental_id} · {t("Precio pactado")} {row.agreed_price} {row.currency} · {t("Exigible")} {row.due} · {t("Acreditado")} {row.accredited} · {t("Custodia")} {row.custody}</p>
-    <p>{t("Deducciones")} {row.covered_by_guarantee} · {t("Crédito autorizado")} {row.authorized_credit} · {t("Saldo")} {row.balance}</p>
-    {!!row.pending_charge_ids.length && <p>{t("Cargos pendientes de determinación")} · {row.pending_charge_ids.join(", ")}</p>}
-    {!!row.determined_charges.length && <ul className="records">{row.determined_charges.map(({ charge_id, line }) =>
-      <li key={charge_id}>{t(line.concept)} · {line.amount} {line.currency}</li>)}</ul>}
-    {!!row.open_obligations.length && <ul>{row.open_obligations.map((obligation) => <li key={obligation}>{obligation}</li>)}</ul>}
-    <p>{t(row.ready ? "Listo para verificar la liquidación" : "Liquidación pendiente")}</p>
-  </>}</Read>;
+  const [status, setStatus] = useState<"calculado" | "no_aplicable">("calculado");
+  return <form className="stack" onSubmit={(event) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const reason = String(data.get("reason")).trim();
+    if (reason) submit(status, String(data.get("amount") ?? ""), reason);
+  }}>
+    <fieldset className="field-grid" disabled={disabled}>
+      <legend>{t("Resolver cargo")} · {t(charge.concept)}</legend>
+      <label>{t("Resolución")}<select value={status} onChange={(event) =>
+        setStatus(event.target.value === "no_aplicable" ? "no_aplicable" : "calculado")}>
+        <option value="calculado">{t("Calculado")}</option>
+        <option value="no_aplicable">{t("No aplicable")}</option>
+      </select></label>
+      {status === "calculado" && <label>{t("Importe")}
+        <input name="amount" inputMode="decimal" pattern="[0-9]{1,10}([.][0-9]{1,2})?" required />
+      </label>}
+      <label>{t("Motivo")}<input name="reason" maxLength={500} required /></label>
+    </fieldset>
+    <button className="button secondary" disabled={disabled}>{t("Guardar resolución")}</button>
+  </form>;
+}
+
+function SettlementPlanView({ id, role }: { id: number; role: Role }) {
+  const load = useCallback(() => remoteFinance.settlementPlan(id), [id]);
+  const { value: plan, retry: reload, error, failed } = useResource<SettlementPlan>(load);
+  const { t } = usePreferences();
+  const pending = useRef<SettlementConfirmation | undefined>(undefined);
+  const sending = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<unknown>();
+  const [receipt, setReceipt] = useState<SettlementReceipt>();
+  const [invoice, setInvoice] = useState<{ invoice_id: number; total: string; currency: string }>();
+  const [reference, setReference] = useState("");
+
+  async function act(operation: () => Promise<unknown>) {
+    if (sending.current) return;
+    sending.current = true;
+    setBusy(true);
+    setFailure(undefined);
+    try {
+      await operation();
+      reload();
+    } catch (reason) {
+      setFailure(reason);
+      if (reason instanceof FinancialRequestError && reason.status === 409) reload();
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+  }
+
+  function confirm(revision: string, form: FormData) {
+    void act(async () => {
+      if (!pending.current) {
+        const evidence: Record<string, string> = {};
+        let size = 0;
+        for (const item of plan?.proposal?.returns ?? []) {
+          if (item.method === "efectivo") continue;
+          const file = form.get(item.contribution_id);
+          if (!(file instanceof File) || file.size === 0 || file.size > 131072) throw new FinancialRequestError(413);
+          size += file.size;
+          if (size > 1400000) throw new FinancialRequestError(413);
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          evidence[item.contribution_id] = btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(""));
+        }
+        pending.current = { revision, key: crypto.randomUUID(), reference: reference.trim() || undefined,
+          return_evidence: Object.keys(evidence).length ? evidence : undefined };
+      }
+      try {
+        setReceipt(await remoteFinance.confirmSettlement(id, pending.current));
+        pending.current = undefined;
+      } catch (reason) {
+        if (reason instanceof FinancialRequestError && reason.status < 500) pending.current = undefined;
+        throw reason;
+      }
+    });
+  }
+
+  function issueInvoice() {
+    void act(async () => setInvoice(await remoteFinance.issueInternalInvoice(id)));
+  }
+
+  const invoiceAction = invoice
+    ? <p role="status">{t("Factura interna")} #{invoice.invoice_id} · {invoice.total} {invoice.currency}</p>
+    : role === "billing" && <button className="button secondary" disabled={busy} onClick={issueInvoice}>
+      {t("Emitir factura interna")}
+    </button>;
+  if (receipt) return <div className="stack">
+    <p role="status">{t("Comprobante de liquidación")} {receipt.receipt_number} ·
+      {" "}{t("Deducido")} {receipt.deducted} {receipt.currency} · {t("Devuelto")} {receipt.returned} {receipt.currency}</p>
+    {Number(receipt.credit_amount ?? "0") > 0 &&
+      <p>{t("Cuenta por cobrar generada")} · {receipt.credit_amount} {receipt.currency}</p>}
+    {invoiceAction}
+    {failure !== undefined && <Failure reason={failure} />}
+  </div>;
+  const retrySettlement = pending.current;
+  if (!plan && !retrySettlement) return failed
+    ? <Failure reason={error} retry={reload} />
+    : <p role="status">{t("Cargando…")}</p>;
+
+  const deductions = plan?.proposal?.deductions ?? [];
+  const returns = plan?.proposal?.returns ?? [];
+  const open = !!plan?.return_registered && !plan.settled;
+  const determined = open && plan.pending_charges === 0;
+  const needsApproval = deductions.some((item) => !plan?.approvals?.some((approval) =>
+    approval.charge_id === item.charge_id && Number(approval.amount) >= Number(item.amount)));
+  const covered = plan?.charges.every((charge) => Number(charge.remaining) <= 0 ||
+    deductions.some((item) => item.charge_id === charge.id && Number(item.amount) >= Number(charge.remaining)));
+  const canSettle = determined && Number(plan.rental_outstanding) <= Number(plan.credit_amount ?? "0") &&
+    Number(plan.pending_accreditation) === 0 && covered && !needsApproval;
+  const disabled = busy || !!retrySettlement;
+
+  return <div className="stack">
+    {plan && <>
+      <p>#{plan.rental_id} · {t("Precio pactado")} {plan.price} {plan.currency} ·
+        {" "}{t("Acreditado")} {plan.rental_paid} {plan.currency} · {t("Saldo del alquiler")} {plan.rental_outstanding} {plan.currency}</p>
+      <p>{t("Pendiente de acreditación")} {plan.pending_accreditation} {plan.currency} ·
+        {" "}{t("Saldo de cargos")} {plan.charges_outstanding} {plan.currency} · {t("Garantía disponible")} {plan.guarantee_available} {plan.currency}</p>
+      {Number(plan.credit_amount ?? "0") > 0 &&
+        <p>{t("Saldo previsto a crédito")} {plan.credit_amount} {plan.currency}</p>}
+      {!!plan.charges.length && <ul className="records">{plan.charges.map((charge) => <li key={charge.id}>
+        <span>{t(charge.concept)} · {t(charge.source)} · {charge.undetermined
+          ? <strong>{t("Pendiente de determinar")}</strong>
+          : <>{t("Pendiente")} {charge.remaining} {plan.currency}</>}</span>
+        {role === "owner" && open && charge.source === "devolucion" && charge.undetermined &&
+          <SettlementChargeForm charge={charge} disabled={disabled} submit={(status, amount, reason) =>
+            void act(() => remoteFinance.resolveSettlementCharge(id, {
+              revision: plan.revision, charge_id: charge.id, status, reason,
+              ...(status === "calculado" ? { amount } : {}),
+            }))} />}
+      </li>)}</ul>}
+      {open && plan.proposal && <section className="stack">
+        <h3>{t("Propuesta de liquidación")}</h3>
+        <ul className="records">{[...deductions, ...returns].map((item) => <li key={`${item.contribution_id}:${item.charge_id ?? "return"}`}>
+          {t(item.charge_id ? "Deducción" : "Devolución")} · {item.charge_id &&
+            <>{t(plan.charges.find((charge) => charge.id === item.charge_id)?.concept ?? item.charge_id)} · </>}
+          {t(labels[item.method])} · {item.amount} {plan.currency}
+        </li>)}</ul>
+        {!deductions.length && !returns.length && <p>{t("Sin movimientos de garantía propuestos.")}</p>}
+        {needsApproval && <p>{t("Las deducciones requieren autorización del Administrador.")}</p>}
+      </section>}
+      {plan.settled && <><p role="status">{t("Alquiler liquidado.")}</p>{invoiceAction}</>}
+      {!plan.return_registered && <p>{t("Registra la devolución para liquidar el alquiler.")}</p>}
+      {role === "owner" && determined && needsApproval &&
+        <button className="button" disabled={disabled} onClick={() =>
+          void act(() => remoteFinance.approveSettlement(id, plan.revision))}>{t("Autorizar deducciones")}</button>}
+    </>}
+    {role === "billing" && (retrySettlement || (plan && canSettle)) &&
+      <form className="stack" onSubmit={(event) => {
+        event.preventDefault();
+        const revision = retrySettlement?.revision ?? plan?.revision;
+        if (revision) confirm(revision, new FormData(event.currentTarget));
+      }}>
+        <fieldset className="field-grid" disabled={disabled}>
+          {returns.filter((item) => item.method !== "efectivo").map((item) => <label key={item.contribution_id}>
+            {t("PDF del egreso")} · {t(labels[item.method])} · {item.amount} {plan?.currency}
+            <input name={item.contribution_id} type="file" accept="application/pdf,.pdf" required />
+          </label>)}
+          {!!returns.length && <label><input type="checkbox" required /> {t("Verifiqué la devolución por el medio original.")}</label>}
+        </fieldset>
+        <label>{t("Referencia del egreso (opcional)")}
+          <input value={reference} onChange={(event) => setReference(event.target.value)} disabled={disabled} maxLength={200} />
+        </label>
+        <button className="button" disabled={busy}>{t(retrySettlement ? "Reintentar liquidación" : "Liquidar")}</button>
+      </form>}
+    {failure !== undefined && <Failure reason={failure} />}
+  </div>;
 }
 
 export function RemotePayments({ role }: { role: Role }) {
@@ -287,11 +597,10 @@ export function RemotePayments({ role }: { role: Role }) {
     {canRead && <>
       <ById label="Reserva">{(id) => <div key={id} className="stack">
         <h2>{t("Historial de pagos")}</h2><PaymentHistory id={id} />
-        <h2>{t("Garantía")}</h2><GuaranteeHistory id={id} />
-        <p className="notice">{t("Las deducciones y devoluciones de garantía requieren una fuente autorizada.")}</p>
+        <h2>{t("Garantía")}</h2><GuaranteeHistory id={id} cashier={role === "billing"} />
       </div>}</ById>
-      <ById label="Pago">{(id) => <RefundsAndReceipt key={id} id={id} />}</ById>
-      <ById label="Alquiler">{(id) => <Settlement key={id} id={id} />}</ById>
+      <ById label="Pago">{(id) => <RefundsAndReceipt key={id} id={id} cashier={role === "billing"} />}</ById>
+      <ById label="Alquiler">{(id) => <SettlementPlanView key={id} id={id} role={role} />}</ById>
     </>}
   </div>;
 }
@@ -314,25 +623,178 @@ function InvoiceDetail({ id }: { id: number }) {
   </>}</Read>;
 }
 
-export function RemoteInvoices() {
+export function RemoteInvoices({ canIssue }: { canIssue: boolean }) {
   const { t } = usePreferences();
+  const pending = useRef<{ customer: number; body: CompanyInvoiceIntent } | undefined>(undefined);
+  const sending = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [issued, setIssued] = useState<number>();
+  const [failure, setFailure] = useState<unknown>();
+
+  async function issue(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (sending.current) return;
+    const form = new FormData(event.currentTarget);
+    pending.current ??= { customer: Number(form.get("customer")), body: {
+      period_start: String(form.get("from")), period_end: String(form.get("through")),
+      idempotency_key: crypto.randomUUID(),
+    } };
+    sending.current = true;
+    setBusy(true);
+    setFailure(undefined);
+    try {
+      const invoice = await remoteFinance.issueCompanyInvoice(pending.current.customer, pending.current.body);
+      setIssued(invoice.invoice_id);
+      pending.current = undefined;
+    } catch (reason) {
+      setFailure(reason);
+      if (reason instanceof FinancialRequestError && reason.status < 500) pending.current = undefined;
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+  }
+
   return <div className="stack">
+    {canIssue && <section className="panel-card stack">
+      <form className="stack" onSubmit={issue}>
+        <fieldset className="field-grid" disabled={busy || !!pending.current}>
+          <legend>{t("Factura interna empresarial")}</legend>
+          <label>{t("Cliente empresarial")}<input name="customer" type="number" min={1} max={2147483647} required /></label>
+          <label>{t("Desde")}<input name="from" type="date" required /></label>
+          <label>{t("Hasta")}<input name="through" type="date" required /></label>
+        </fieldset>
+        <p>{t("Incluye liquidaciones del período cerrado que todavía no se facturaron.")}</p>
+        <button className="button" disabled={busy}>{t(pending.current ? "Reintentar emisión" : "Emitir factura interna")}</button>
+      </form>
+      {issued !== undefined && <><p role="status">{t("Factura interna emitida")} #{issued}</p><InvoiceDetail key={issued} id={issued} /></>}
+      {failure !== undefined && <Failure reason={failure} />}
+    </section>}
     <section className="panel-card stack">
       <h2>{t("Facturas")}</h2>
-      <Page load={remoteFinance.invoices}>{(rows) => <ul className="records">{rows.map((row) => <li key={row.invoice_id}>
+      <Page key={issued} load={remoteFinance.invoices}>{(rows) => <ul className="records">{rows.map((row) => <li key={row.invoice_id}>
         <span>#{row.invoice_id} · {t(row.document === "interno" ? "Documento interno" : "Factura fiscal externa")}</span><strong>{row.total} {row.currency}</strong>
       </li>)}</ul>}</Page>
-      <p className="notice">{t("Emisión pendiente de autorización y verificación fiscal.")}</p>
     </section>
     <ById label="Factura">{(id) => <InvoiceDetail key={id} id={id} />}</ById>
   </div>;
 }
 
-export function RemoteReceivables() {
+function CompanyCreditForm() {
+  const { t } = usePreferences();
+  const sending = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<unknown>();
+  const [saved, setSaved] = useState<{ customer_id: number; revision: string }>();
+
+  async function approve(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (sending.current) return;
+    const form = new FormData(event.currentTarget);
+    sending.current = true;
+    setBusy(true);
+    setFailure(undefined);
+    setSaved(undefined);
+    try {
+      setSaved(await remoteFinance.approveCompanyCredit(Number(form.get("customer")), {
+        expected_revision: Number(form.get("revision")), limit: String(form.get("limit")),
+        term_days: Number(form.get("term")), valid_from: String(form.get("from")),
+        valid_through: String(form.get("through")), portfolio_verified: form.has("verified"),
+      }));
+    } catch (reason) {
+      setFailure(reason);
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+  }
+
+  return <form className="stack" onSubmit={approve}>
+    <fieldset className="field-grid" disabled={busy}>
+      <legend>{t("Autorización de crédito empresarial")}</legend>
+      <label>{t("Cliente empresarial")}<input name="customer" type="number" min={1} max={2147483647} required /></label>
+      <label>{t("Revisión vigente (0 para primera autorización)")}<input name="revision" type="number" min={0} required /></label>
+      <label>{t("Límite en BOB")}<input name="limit" inputMode="decimal" pattern="[0-9]{1,10}([.][0-9]{1,2})?" required /></label>
+      <label>{t("Plazo en días")}<input name="term" type="number" min={1} max={2147483647} required /></label>
+      <label>{t("Vigente desde")}<input name="from" type="date" required /></label>
+      <label>{t("Vigente hasta")}<input name="through" type="date" required /></label>
+      <label><input name="verified" type="checkbox" /> {t("Verifiqué la cartera de la empresa.")}</label>
+    </fieldset>
+    <button className="button" disabled={busy}>{t("Guardar autorización")}</button>
+    {saved && <p role="status">{t("Autorización guardada")} · {t("Cliente")} #{saved.customer_id} · {t("Revisión")} {saved.revision}</p>}
+    {failure !== undefined && <Failure reason={failure} />}
+  </form>;
+}
+
+function ReceivableCollectionForm({ obligation, balance, onCollected }: {
+  obligation: string; balance: string; onCollected: (receipt: PaymentReceipt) => void;
+}) {
+  const { t } = usePreferences();
+  const pending = useRef<ReceivableCollection | undefined>(undefined);
+  const sending = useRef(false);
+  const [method, setMethod] = useState<Method>("efectivo");
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<unknown>();
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (sending.current) return;
+    const form = new FormData(event.currentTarget);
+    sending.current = true;
+    setBusy(true);
+    setFailure(undefined);
+    try {
+      if (!pending.current) {
+        let evidence: string | undefined;
+        if (method !== "efectivo") {
+          const file = form.get("evidence");
+          if (!(file instanceof File) || file.size === 0 || file.size > 131072) throw new FinancialRequestError(413);
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          evidence = btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(""));
+        }
+        pending.current = { idempotency_key: crypto.randomUUID(), expected_balance: balance,
+          amount: String(form.get("amount")), method, reference: String(form.get("reference") ?? "").trim() || undefined,
+          evidence_pdf: evidence };
+      }
+      const receipt = await remoteFinance.collectReceivable(obligation, pending.current);
+      pending.current = undefined;
+      onCollected(receipt);
+    } catch (reason) {
+      setFailure(reason);
+      if (reason instanceof FinancialRequestError && reason.status < 500) pending.current = undefined;
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+  }
+
+  return <details><summary>{t("Cobrar cuenta")}</summary>
+    <form className="stack" onSubmit={submit}>
+      <fieldset className="field-grid" disabled={busy || !!pending.current}>
+        <label>{t("Importe en BOB")}<input name="amount" inputMode="decimal" pattern="[0-9]{1,8}([.][0-9]{1,2})?" required /></label>
+        <label>{t("Medio")}<select value={method} onChange={(event) => setMethod(event.target.value as Method)}>
+          {methods.map((option) => <option key={option} value={option}>{t(labels[option])}</option>)}
+        </select></label>
+        {method !== "efectivo" && <>
+          <label>{t("Referencia de conciliación")}<input name="reference" maxLength={64} required /></label>
+          <label>{t("Comprobante PDF del cobro")}<input name="evidence" type="file" accept="application/pdf,.pdf" required /></label>
+        </>}
+        <label><input type="checkbox" required /> {t("Verifiqué que el pago se recibió.")}</label>
+      </fieldset>
+      <button className="button" disabled={busy}>{t(pending.current ? "Reintentar cobro" : "Registrar cobro")}</button>
+      {failure !== undefined && <Failure reason={failure} />}
+    </form>
+  </details>;
+}
+
+export function RemoteReceivables({ approvesCredit, collects }: { approvesCredit: boolean; collects: boolean }) {
   const { t } = usePreferences();
   const [filters, setFilters] = useState<Record<string, string>>({});
+  const [version, setVersion] = useState(0);
+  const [receipt, setReceipt] = useState<PaymentReceipt>();
   const load = useCallback((offset: number) => remoteFinance.receivables(offset, filters), [filters]);
   return <section className="panel-card stack">
+    {approvesCredit && <CompanyCreditForm />}
     <form className="field-grid" onSubmit={(event) => {
       event.preventDefault();
       const data = new FormData(event.currentTarget);
@@ -344,22 +806,74 @@ export function RemoteReceivables() {
       </select></label>
       <button className="button secondary">{t("Consultar")}</button>
     </form>
-    <Page key={JSON.stringify(filters)} load={load}>{(rows) => <ul className="records">{rows.map((row) => <li key={row.obligation_id}>
+    {receipt && <p role="status">{t("Comprobante de cobro")} {receipt.receipt_number} · {receipt.amount} {receipt.currency}</p>}
+    <Page key={`${JSON.stringify(filters)}:${version}`} load={load}>{(rows) => <ul className="records">{rows.map((row) => <li key={row.obligation_id}>
       <div>{t("Cliente")} #{row.customer_id} · {t(labels[row.status])} · {t("Vencimiento")} {row.due_on} · {row.age_days} {t("días")}
         {row.credit_position && <p>{t("Límite de crédito")} {row.credit_position.limit} {row.currency} ·{" "}
           {t("Crédito utilizado")} {row.credit_position.used} · {t("Crédito disponible")} {row.credit_position.available} ·{" "}
           {t(row.credit_position.overdue ? "En mora" : "Sin mora")}</p>}
       </div>
       <strong>{t("Saldo")} {row.balance} {row.currency} · {t("Importe")} {row.amount} · {t("Acreditado")} {row.applied}</strong>
+      {collects && Number(row.balance) > 0 && <ReceivableCollectionForm obligation={row.obligation_id} balance={row.balance}
+        onCollected={(payment) => { setReceipt(payment); setVersion((previous) => previous + 1); }} />}
     </li>)}</ul>}</Page>
   </section>;
 }
 
-export function RemoteClosings() {
+export function RemoteClosings({ role }: { role: Role }) {
   const { t } = usePreferences();
+  const pending = useRef<ClosingIntent | undefined>(undefined);
+  const sending = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [version, setVersion] = useState(0);
+  const [receipt, setReceipt] = useState("");
+  const [failure, setFailure] = useState<unknown>();
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (sending.current) return;
+    const form = new FormData(event.currentTarget);
+    sending.current = true;
+    setBusy(true);
+    setFailure(undefined);
+    try {
+      pending.current ??= {
+        business_day: String(form.get("day")),
+        opening_cash: String(form.get("opening")),
+        counted_cash: String(form.get("counted")),
+        idempotency_key: crypto.randomUUID(),
+        references: Object.fromEntries(["qr", "tarjeta", "transferencia"]
+          .map((method) => [method, String(form.get(method) ?? "").trim()]).filter(([, reference]) => reference)),
+      };
+      const closed = await remoteFinance.close(pending.current);
+      setReceipt(closed.receipt_number);
+      setVersion((value) => value + 1);
+      pending.current = undefined;
+    } catch (reason) {
+      setFailure(reason);
+      if (reason instanceof FinancialRequestError && reason.status < 500) pending.current = undefined;
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+  }
+
   return <section className="panel-card stack">
-    <p className="notice">{t("El registro del cierre requiere una conciliación autorizada.")}</p>
-    <Page load={remoteFinance.closings}>{(rows) => <ul className="records">{rows.map((row) => <li key={row.closing_id}>
+    {role === "billing" && <form className="stack" onSubmit={submit}>
+      <fieldset className="field-grid" disabled={busy || !!pending.current}>
+        <legend>{t("Consolidar jornada terminada")}</legend>
+        <label>{t("Fecha de caja")}<input name="day" type="date" required /></label>
+        <label>{t("Efectivo de apertura")}<input name="opening" inputMode="decimal" pattern="[0-9]{1,10}([.][0-9]{1,2})?" required /></label>
+        <label>{t("Efectivo contado")}<input name="counted" inputMode="decimal" pattern="[0-9]{1,10}([.][0-9]{1,2})?" required /></label>
+        {["qr", "tarjeta", "transferencia"].map((method) => <label key={method}>
+          {t("Referencia de conciliación")} · {t(labels[method])}<input name={method} maxLength={200} />
+        </label>)}
+      </fieldset>
+      <button className="button" disabled={busy}>{t(pending.current ? "Reintentar cierre" : "Registrar cierre")}</button>
+    </form>}
+    {receipt && <p role="status">{t("Comprobante de cierre")} {receipt}</p>}
+    {failure !== undefined && <Failure reason={failure} />}
+    <Page key={version} load={remoteFinance.closings}>{(rows) => <ul className="records">{rows.map((row) => <li key={row.closing_id}>
       <div><strong>{row.receipt_number}</strong> · {t("Empleado")} #{row.actor_id} · {t("Sucursal")} #{row.branch_id}
         <p>{row.starts_at} – {row.ends_at}</p>
         {row.counted_cash !== null && <p>{t("Efectivo contado")} {row.counted_cash} {row.currency} · {t("Diferencia")} {row.cash_difference ?? "—"}</p>}

@@ -11,6 +11,7 @@ from app.core.config import get_settings
 from app.models.customer import CustomerNotFoundError
 from app.models.user import UserProfile
 from app.schemas.customer import (
+    CompanyRegistration,
     CustomerEditRequest,
     CustomerHistoryResponse,
     CustomerLicenseRequest,
@@ -93,6 +94,15 @@ def edit_my_profile(
 def get_customer(customer_id: CustomerId, _: Reader, service: Service):
     with customer_errors():
         return service.get(customer_id)
+
+
+@router.patch("/{customer_id}/company", response_model=CompanyRegistration, dependencies=[
+    Depends(require_web_origin), Depends(require_customer_writes),
+])
+def register_company(customer_id: CustomerId, actor: Admin, service: Service, response: Response):
+    with customer_errors():
+        response.headers["Cache-Control"] = "no-store"
+        return service.register_company(actor.id_perfil, customer_id)
 
 
 # ---------------------------------------------------------------------------

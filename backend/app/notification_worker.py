@@ -13,16 +13,25 @@ from app.services.notification_report_service import FirebaseMessagingAdapter, N
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--vehicle", type=int, action="append", default=[])
+    parser.add_argument("--pickup-reminder-minutes", type=int)
+    parser.add_argument("--return-reminder-minutes", type=int)
     parser.add_argument("--dispatch", action="store_true")
     args = parser.parse_args()
     settings = get_settings()
-    if args.vehicle and not settings.notification_writes_enabled:
+    reminder_windows = (args.pickup_reminder_minutes, args.return_reminder_minutes)
+    reminders = any(minutes is not None for minutes in reminder_windows)
+    if any(minutes is not None and minutes <= 0 for minutes in reminder_windows):
+        parser.error("Los minutos de anticipación deben ser positivos.")
+    if (args.vehicle or reminders) and not settings.notification_writes_enabled:
         parser.error("La generación de alertas está deshabilitada.")
     if args.dispatch and (not settings.notification_dispatch_enabled or not settings.firebase_project):
         parser.error("El despacho de notificaciones está deshabilitado o carece de proyecto.")
-    if not (args.vehicle or args.dispatch):
-        parser.error("Especifica un vehículo o una ejecución de despacho.")
+    if not (args.vehicle or reminders or args.dispatch):
+        parser.error("Especifica un vehículo, una ventana de recordatorios o una ejecución de despacho.")
     store = NotificationReportRepository(get_supabase_client())
+    if reminders:
+        store.call("autoruta_notice_evaluate_reservations",
+                   p_pickup_minutes=args.pickup_reminder_minutes, p_return_minutes=args.return_reminder_minutes)
     for vehicle in sorted(set(args.vehicle)):
         if vehicle <= 0:
             parser.error("El identificador del vehículo debe ser positivo.")

@@ -12,6 +12,11 @@ Phone = Annotated[str, Field(min_length=1, max_length=30)]
 MIN_AGE = 21
 
 
+class CompanyRegistration(BaseModel):
+    id_cliente: int
+    tipo_cliente: Literal["empresa"]
+
+
 def _validate_age(birth: date) -> date:
     today = date.today()
     age = today.year - birth.year - ((today.month, today.day) < (birth.month, birth.day))

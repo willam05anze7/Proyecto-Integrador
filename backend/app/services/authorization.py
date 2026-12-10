@@ -36,6 +36,7 @@ FINANCE_ROLES = {
     "record_payment": frozenset({"billing", "counter", "handover"}),
     "record_guarantee": frozenset({"billing", "counter"}),
     "cashier_operations": frozenset({"billing"}),
+    "approve_company_credit": frozenset({"owner"}),
     "reservation_summary": frozenset({"billing", "owner", "counter", "handover"}),
 }
 

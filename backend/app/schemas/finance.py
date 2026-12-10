@@ -73,6 +73,10 @@ class AccreditAdvance(BaseModel):
     evidence_pdf: Annotated[str, StringConstraints(max_length=174764, pattern=r"^[A-Za-z0-9+/]+={0,2}$")] | None = None
 
 
+class AccreditGuarantee(AccreditAdvance):
+    """Cashier verification of a registered deposit; amounts come from PostgreSQL."""
+
+
 class AccreditationReceipt(BaseModel):
     payment_id: Identifier
     reservation_id: Identifier
@@ -84,7 +88,7 @@ class AccreditationReceipt(BaseModel):
     method: PaymentMethod
     effective_at: AwareDatetime
     accredited_at: AwareDatetime
-    reservation_confirmed: Literal[True]
+    reservation_confirmed: bool
 
 
 class MovementView(BaseModel):
@@ -111,6 +115,25 @@ class GuaranteeMovement(MovementView):
     movement_id: UUID
     receipt_number: str
     nature: Literal["aporte"]
+    accreditation_receipt: str | None = None
+    accredited_at: AwareDatetime | None = None
+
+
+class GuaranteeAccreditationReceipt(BaseModel):
+    movement_id: UUID
+    reservation_id: Identifier
+    receipt_number: str
+    actor_id: Identifier
+    branch_id: Identifier
+    amount: PositiveMoney
+    currency: Currency
+    method: PaymentMethod
+    effective_at: AwareDatetime
+    accredited_at: AwareDatetime
+    required: Money
+    in_custody: Money
+    outstanding: Money
+    deposit_accredited: bool
 
 
 class GuaranteeBalance(BaseModel):

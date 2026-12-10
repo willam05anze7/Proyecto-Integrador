@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { WEB_SESSION_COOKIE } from "../../../../lib/web-auth";
-import { boundedBody, requestBackend } from "../../../../lib/web-auth-server";
+import { boundedBody, hasSameOrigin, requestBackend } from "../../../../lib/web-auth-server";
 
 const record = "[1-9][0-9]{0,9}";
 const uuid = "[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}";
@@ -8,7 +8,7 @@ const read = new RegExp(
   `^(?:workshop-parts|workshops(?:/${record})?|maintenances(?:/${record})?|incidents(?:/${record}(?:/(?:charges|evidence(?:/${uuid}/access)?))?)?|vehicles/${record}/(?:maintenances|fitness|incidents|oil-service)|rentals/${record}/incidents)$`,
 );
 const write = new RegExp(
-  `^(?:workshop-parts(?:/${record}/use)?|workshops|maintenances(?:/${record}/(?:start|complete|release))?|incidents(?:/fines|/${record}/(?:resolve|charges|evidence))?)$`,
+  `^(?:workshop-parts(?:/${record}/use)?|workshops|maintenances(?:/${record}/(?:authorize-entry|start|complete|release))?|incidents(?:/fines|/${record}/(?:resolve|charges|charge-approval|evidence))?)$`,
 );
 const patch = new RegExp(`^(?:workshops|maintenances|incidents)/${record}$`);
 type Context = { params: Promise<{ segments: string[] }> };
@@ -27,7 +27,7 @@ async function forward(request: NextRequest, { params }: Context) {
   const token = request.cookies.get(WEB_SESSION_COOKIE)?.value;
   if (!token) return fail(401, "sesion_requerida");
   const origin = request.headers.get("origin");
-  if (method !== "GET" && origin !== request.nextUrl.origin) return fail(403, "origen_no_autorizado");
+  if (method !== "GET" && !hasSameOrigin(request, origin)) return fail(403, "origen_no_autorizado");
   const upload = method === "POST" && segments[0] === "incidents" && segments[2] === "evidence";
   const contentType = request.headers.get("content-type") ?? "";
   if (method !== "GET" && contentType.split(";")[0] !== (upload ? "multipart/form-data" : "application/json")) {

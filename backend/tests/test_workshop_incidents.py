@@ -14,7 +14,7 @@ from app.main import app
 from app.models.delivery import ReservationForHandover, VehicleFitness
 from app.models.user import UserProfile
 from app.repositories.handover_adapters import HandoverAdapters
-from app.schemas.workshop_incidents import FineInput, IncidentInput, MaintenanceComplete
+from app.schemas.workshop_incidents import FineInput, IncidentChargeApproval, IncidentInput, MaintenanceComplete
 from app.services.authorization import allows
 from app.services.incident_evidence import IncidentEvidenceService
 from app.services.operation_evidence import InvalidEvidenceFile
@@ -173,3 +173,43 @@ class WorkshopIncidentRoutesTests(TestCase):
                 response = self.client.get("/api/v1/vehicles/10/fitness")
             self.assertEqual(response.status_code, status)
             self.assertEqual(response.headers["cache-control"], "no-store")
+
+    def test_only_owner_authorizes_workshop_entry(self):
+        app.dependency_overrides[get_authenticated_profile] = lambda: employee("Mantenimiento")
+        body = {"key": str(uuid4()), "revision": 1}
+        self.assertEqual(self.client.post("/api/v1/maintenances/5/authorize-entry", json=body).status_code, 403)
+        app.dependency_overrides[get_authenticated_profile] = lambda: employee("Administrador")
+        cfg = SimpleNamespace(maintenance_writes_enabled=True, incident_writes_enabled=False, audit_enabled=True)
+        client = Mock()
+        client.rpc.return_value.execute.return_value.data = {"id_mantenimiento": 5, "authorization_id": str(uuid4())}
+        with patch("app.api.routes.workshop_incidents.get_settings", return_value=cfg), patch(
+            "app.api.routes.workshop_incidents.get_supabase_client", return_value=client,
+        ):
+            response = self.client.post("/api/v1/maintenances/5/authorize-entry", json=body)
+        self.assertEqual(response.status_code, 200)
+        procedure, inputs = client.rpc.call_args.args
+        self.assertEqual((procedure, inputs["p_action"], inputs["p_record"]), ("autoruta_maintenance_operation", "authorize_entry", 5))
+
+    def test_charge_approval_determines_with_derived_key(self):
+        app.dependency_overrides[get_authenticated_profile] = lambda: employee("Administrador")
+        cfg = SimpleNamespace(maintenance_writes_enabled=False, incident_writes_enabled=True, audit_enabled=True)
+        approval = str(uuid4())
+        client = Mock()
+        client.rpc.return_value.execute.return_value.data = {"autoruta_revision": 3, "authorization_id": approval}
+        body = {"key": str(uuid4()), "revision": 2, "status": "calculado", "currency": "BOB",
+                "repair_cost": "500.00", "insurance_coverage": "200.00", "exclusion_verified": False}
+        with patch("app.api.routes.workshop_incidents.get_settings", return_value=cfg), patch(
+            "app.api.routes.workshop_incidents.get_supabase_client", return_value=client,
+        ):
+            first = self.client.post("/api/v1/incidents/9/charge-approval", json=body)
+            second = self.client.post("/api/v1/incidents/9/charge-approval", json=body)
+        self.assertEqual((first.status_code, second.status_code), (200, 200))
+        calls = [call.args[1] for call in client.rpc.call_args_list]
+        self.assertEqual([call["p_action"] for call in calls],
+                         ["approve_charge", "determine_charge", "approve_charge", "determine_charge"])
+        self.assertEqual(calls[1]["p_data"]["authorization_id"], approval)
+        self.assertEqual(calls[1]["p_data"]["revision"], 3)
+        self.assertEqual(calls[1]["p_data"]["key"], calls[3]["p_data"]["key"], "el reintento conserva la clave derivada")
+        self.assertNotEqual(calls[1]["p_data"]["key"], body["key"])
+        with self.assertRaises(ValidationError):
+            IncidentChargeApproval(key=uuid4(), revision=1, status="calculado", repair_cost=500)

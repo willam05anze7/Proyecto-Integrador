@@ -1,11 +1,12 @@
 ﻿"use client";
 
-import { useState, type FormEvent } from "react";
+import { useCallback, useState, type FormEvent } from "react";
 import { fuelLabels, transmissionLabels, type FuelType, type Transmission, type VehicleRecord } from "../../app/models/demo";
 import { getFleetOptions, storeVehicle } from "../../app/services/panel.service";
 import { AuthApiError } from "../../app/services/auth.service";
 import { USE_MOCKS } from "../../app/services/catalog.service";
-import { getRemoteFleetOptions, uploadVehicleImage } from "../../app/services/vehicle.service";
+import { getRemoteFleetOptions, getVehicleSurcharges, uploadVehicleImage } from "../../app/services/vehicle.service";
+import type { VehicleSurcharges } from "../../app/models/vehicle";
 import { useResource } from "../ui/use-resource";
 import { ResourceState } from "../ui/resource-state";
 import { usePreferences } from "../layout/preferences";
@@ -17,6 +18,20 @@ const fields = [
 ] as const;
 const textFields = [["color", "Color"], ["sector_estacionamiento", "Sector de estacionamiento"]] as const;
 const loadOptions = async () => USE_MOCKS ? getFleetOptions() : getRemoteFleetOptions();
+const surchargeFields = [
+  ["recargo_diario_joven", "Recargo diario por conductor joven (21 a 24 años)", "0.01"],
+  ["cargo_llenado", "Cargo fijo por servicio de llenado", "0.01"],
+  ["recargo_atraso_hora", "Recargo por hora de atraso (después de 1 hora de tolerancia)", "0.01"],
+  ["horas_atraso_dia_completo", "Horas de atraso para cobrar un día completo", "1"],
+] as const;
+
+function surchargesFrom(data: FormData): VehicleSurcharges {
+  const text = (key: string) => String(data.get(key) ?? "").trim();
+  return {
+    recargo_diario_joven: text("recargo_diario_joven"), cargo_llenado: text("cargo_llenado"),
+    recargo_atraso_hora: text("recargo_atraso_hora"), horas_atraso_dia_completo: Number(text("horas_atraso_dia_completo")),
+  };
+}
 
 function numberField(data: FormData, key: string, fallback = 0) {
   const value = Number(data.get(key));
@@ -28,8 +43,14 @@ export function FleetForm({ vehicle, finish }: { vehicle?: VehicleRecord; finish
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const options = useResource(loadOptions);
+  const vehicleId = vehicle?.id_vehiculo;
+  const loadSurcharges = useCallback(
+    async () => USE_MOCKS || vehicleId === undefined ? null : getVehicleSurcharges(vehicleId), [vehicleId]);
+  const current = useResource(loadSurcharges);
   const [savedId, setSavedId] = useState<number>();
   if (!options.value || options.failed) return <ResourceState {...options} />;
+  if (current.failed || current.value === undefined) return <ResourceState {...current} />;
+  const surcharges = current.value;
   const { branches, categories, models } = options.value;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -58,6 +79,7 @@ export function FleetForm({ vehicle, finish }: { vehicle?: VehicleRecord; finish
         id_categoria: Number(data.get("category")),
         id_sucursal: !USE_MOCKS && vehicle ? vehicle.id_sucursal : Number(data.get("branch")),
         imagen_url: image,
+        ...(USE_MOCKS ? {} : { recargos: surchargesFrom(data) }),
       }, vehicle ? "edit" : "create");
       if (!USE_MOCKS && photo instanceof File && photo.size) {
         const id = persisted?.id_vehiculo ?? savedId;
@@ -92,6 +114,14 @@ export function FleetForm({ vehicle, finish }: { vehicle?: VehicleRecord; finish
       </select></label>
       {USE_MOCKS && <label>{t("Estado")}<select name="status" defaultValue={vehicle?.estado}>{statuses.map((item) => <option key={item} value={item}>{t(item)}</option>)}</select></label>}
     </fieldset>
+    {!USE_MOCKS && <fieldset className="field-grid" disabled={Boolean(savedId)}>
+      <legend>{t("Recargos definidos por el dueño")}</legend>
+      {surchargeFields.map(([key, label, step]) => <label key={key}>{t(label)}
+        <input name={key} type="number" min={key === "horas_atraso_dia_completo" ? 2 : 0}
+          max={key === "horas_atraso_dia_completo" ? 24 : 99999999.99} step={step}
+          defaultValue={surcharges?.[key] ?? (key === "horas_atraso_dia_completo" ? undefined : "")} required /></label>)}
+      {surcharges && <p className="muted">{t("Versión vigente")} {surcharges.version}. {t("Los cambios se aplican a nuevas cotizaciones; las reservas existentes conservan sus importes.")}</p>}
+    </fieldset>}
     <label>{t("Fotos")}<input name="photo" type="file" accept="image/jpeg,image/png,image/webp" /></label>
     {message && <p className="error" role="alert">{message}</p>}
     <button className="button" disabled={busy || !branches.length || !categories.length || !models.length}>{t(message ? "Reintentar" : "Guardar")}</button>

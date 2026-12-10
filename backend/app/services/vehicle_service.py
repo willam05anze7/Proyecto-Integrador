@@ -44,8 +44,16 @@ class VehicleService:
         return result
 
     def save_vehicle(self, actor: int, values: dict, vehicle: int | None = None) -> VehicleRecord:
-        record_id = self.vehicles.write("create_vehicle" if vehicle is None else "edit_vehicle", actor, vehicle, values=values)
+        action = "create_vehicle" if vehicle is None else "edit_vehicle"
+        surcharges = values.pop("recargos", None)
+        if surcharges is None:
+            record_id = self.vehicles.write(action, actor, vehicle, values=values)
+        else:
+            record_id = self.vehicles.save_with_surcharges(action, actor, vehicle, values, surcharges)
         return self.get(record_id)
+
+    def surcharges(self, actor: int, vehicle: int) -> dict | None:
+        return self.vehicles.surcharges(actor, vehicle)
 
     def update_by_plate(self, actor: int, plate: str, values: dict) -> VehicleRecord:
         vehicle = self.get(plate)

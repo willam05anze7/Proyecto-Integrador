@@ -15,7 +15,7 @@ from app.schemas.vehicle import (
     AccessoryInput, AccessoryResponse, CatalogVehicleResponse, InsuranceInput, InsuranceResponse,
     ExpiryResponse, LegacyVehicleInput, TrackerInput, TrackerResponse, VehicleDocumentInput,
     VehicleDocumentResponse, VehicleHistory, VehicleImageResponse,
-    VehicleInput, VehiclePatch, VehicleResponse,
+    VehicleInput, VehiclePatch, VehicleResponse, VehicleSurchargesResponse,
 )
 from app.services.authorization import profile_role
 
@@ -55,19 +55,25 @@ def get_vehicle(vehicle_id: VehicleId, actor: Reader, service: Service):
 @router.post("", response_model=VehicleResponse, status_code=201, dependencies=WRITES)
 def create_vehicle(data: VehicleInput, actor: Manager, service: Service):
     with fleet_errors():
-        return service.save_vehicle(actor.id_perfil, data.model_dump(exclude_unset=True))
+        return service.save_vehicle(actor.id_perfil, data.model_dump(mode="json", exclude_unset=True))
 
 
 @router.patch("/{vehicle_id}", response_model=VehicleResponse, dependencies=WRITES)
 def patch_vehicle(vehicle_id: VehicleId, data: VehiclePatch, actor: Manager, service: Service):
     with fleet_errors():
-        return service.save_vehicle(actor.id_perfil, data.model_dump(exclude_unset=True), vehicle_id)
+        return service.save_vehicle(actor.id_perfil, data.model_dump(mode="json", exclude_unset=True), vehicle_id)
+
+
+@router.get("/{vehicle_id}/surcharges", response_model=VehicleSurchargesResponse | None)
+def surcharges(vehicle_id: VehicleId, actor: Manager, service: Service):
+    with fleet_errors():
+        return service.surcharges(actor.id_perfil, vehicle_id)
 
 
 @router.put("/{plate}", response_model=VehicleResponse, dependencies=WRITES)
 def update_by_plate(plate: str, data: LegacyVehicleInput, actor: Manager, service: Service):
     with fleet_errors():
-        return service.update_by_plate(actor.id_perfil, plate.strip().upper(), data.model_dump(exclude_unset=True))
+        return service.update_by_plate(actor.id_perfil, plate.strip().upper(), data.model_dump(mode="json", exclude_unset=True))
 
 
 @router.get("/{vehicle_id}/history", response_model=VehicleHistory)

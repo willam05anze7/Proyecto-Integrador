@@ -4,11 +4,12 @@
   apellido: string;
   numero_documento: string;
   estado: string;
+  tipo_cliente: string;
 };
 type Details = Customer & { email: string; telefono: string };
 export type OwnProfileEdit = Pick<Details, "nombre" | "apellido" | "telefono">;
 
-async function request<T>(path = "", edit?: OwnProfileEdit): Promise<T> {
+async function request<T>(path = "", edit?: object): Promise<T> {
   if (process.env.NEXT_PUBLIC_USE_MOCKS !== "false") throw new Error("Clientes remotos no disponibles.");
   const response = await fetch(`/api/customers${path}`, {
     cache: "no-store",
@@ -28,4 +29,8 @@ export function fetchOwnCustomer() {
 
 export function editOwnCustomer(edit: OwnProfileEdit) {
   return request<Details>("/me", edit);
+}
+
+export function registerCompany(customer: number) {
+  return request<{ id_cliente: number; tipo_cliente: "empresa" }>(`/${customer}/company`, {});
 }

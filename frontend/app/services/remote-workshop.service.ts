@@ -1,4 +1,4 @@
-﻿export type WorkshopRow = { id_taller: number; nombre: string; direccion: string; telefono: string; autoruta_revision: number | null };
+export type WorkshopRow = { id_taller: number; nombre: string; direccion: string; telefono: string; autoruta_revision: number | null };
 export type MaintenanceRow = {
   id_mantenimiento: number; id_vehiculo: number; id_taller: number; tipo_mantenimiento: string;
   fecha_programada: string; kilometraje_ingreso: number; costo_estimado: string | null; costo_total: string | null;
@@ -6,6 +6,7 @@ export type MaintenanceRow = {
   autoruta_started_at: string | null; autoruta_completed_at: string | null; autoruta_currency: string | null;
   estado_mantenimiento: "programado" | "vencido" | "realizado" | null;
   autoruta_description: string | null; autoruta_target_mileage: number | null;
+  autoruta_oil_change?: boolean; autorizacion_pendiente?: string | null;
 };
 export type IncidentRow = {
   id_incidente: number; id_vehiculo: number; id_alquiler: number | null; tipo: string;

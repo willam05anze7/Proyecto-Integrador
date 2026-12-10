@@ -64,6 +64,9 @@ class CustomerService:
         )
         return updated
 
+    def register_company(self, actor_id: int, customer_id: int) -> dict:
+        return self.repository.register_company(actor_id, customer_id)
+
     def update_license(self, actor_id: int, customer_id: int, data: CustomerLicenseRequest) -> CustomerRecord:
         self.get(customer_id)
         self.repository.write("update_license", actor_id, customer_id, data.model_dump(mode="json"))

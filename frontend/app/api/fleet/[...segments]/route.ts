@@ -22,7 +22,7 @@ function allowed(parts: string[], method: string) {
   if (group === "transfers") return length === 3 && child === "complete" && method === "POST";
   if (group !== "vehicles") return false;
   if (length === 3) {
-    if (child === "history" || child === "expirations") return method === "GET";
+    if (child === "history" || child === "expirations" || child === "surcharges") return method === "GET";
     if (child === "tracker") return ["GET", "PUT"].includes(method);
     return ["insurance", "accessories", "documents"].includes(child) && ["GET", "POST"].includes(method);
   }

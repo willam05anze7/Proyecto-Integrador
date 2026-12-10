@@ -17,13 +17,16 @@ const { safeRedirect } = require("../lib/navigation.ts");
 const { filterCatalog, readSearch } = require("../lib/catalog-filters.ts");
 const { isUserProfile, profileRole } = require("../lib/web-auth.ts");
 
-test("the local proxy validates the original loopback host when Next normalizes the URL", (context) => {
+test("the finance proxy accepts the original loopback origin when Next normalizes the URL", async (context) => {
   const { NextRequest } = require("next/server");
   const { hasSameOrigin } = require("../lib/web-auth-server.ts");
   const previous = process.env.NODE_ENV;
+  const previousMode = process.env.NEXT_PUBLIC_USE_MOCKS;
   context.after(() => {
     if (previous === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = previous;
+    if (previousMode === undefined) delete process.env.NEXT_PUBLIC_USE_MOCKS;
+    else process.env.NEXT_PUBLIC_USE_MOCKS = previousMode;
   });
   process.env.NODE_ENV = "development";
   const request = new NextRequest("http://localhost:3000/api/auth/register", {
@@ -33,6 +36,16 @@ test("the local proxy validates the original loopback host when Next normalizes 
   assert.equal(hasSameOrigin(request, "http://localhost:3000"), false);
   assert.equal(hasSameOrigin(request, "http://127.0.0.1:3001"), false);
   assert.equal(hasSameOrigin(request, "https://external.example.test"), false);
+  process.env.NEXT_PUBLIC_USE_MOCKS = "false";
+  const { POST } = require("../app/api/finance/[...segments]/route.ts");
+  const fetcher = context.mock.method(global, "fetch", async () => Response.json({ ok: true }));
+  const submit = (origin) => POST(new NextRequest("http://localhost:3000/api/finance/cash-closings", {
+    method: "POST", body: "{}", headers: { Host: "127.0.0.1:3000", Origin: origin,
+      Cookie: `autoruta_session=s1_${"a".repeat(43)}`, "Content-Type": "application/json" },
+  }), { params: Promise.resolve({ segments: ["cash-closings"] }) });
+  assert.equal((await submit("http://127.0.0.1:3000")).status, 200);
+  assert.equal((await submit("http://localhost:3000")).status, 403);
+  assert.equal(fetcher.mock.callCount(), 1);
   process.env.NODE_ENV = "production";
   assert.equal(hasSameOrigin(request, "http://127.0.0.1:3000"), false);
 });
@@ -823,6 +836,41 @@ test("fleet proxy separates public reads from authenticated writes and validates
   assert.deepEqual(calls, ["/api/v1/catalog/vehicles", "/api/v1/vehicles/3"]);
 });
 
+test("vehicle surcharges are read only through the authenticated fleet proxy and validated", async (context) => {
+  const { NextRequest } = require("next/server");
+  const { GET, POST } = require("../app/api/fleet/[...segments]/route.ts");
+  const previousMode = process.env.NEXT_PUBLIC_USE_MOCKS;
+  context.after(() => {
+    if (previousMode === undefined) delete process.env.NEXT_PUBLIC_USE_MOCKS;
+    else process.env.NEXT_PUBLIC_USE_MOCKS = previousMode;
+  });
+  process.env.NEXT_PUBLIC_USE_MOCKS = "false";
+  const origin = "https://web.example.test";
+  const cookie = "autoruta_session=test.access.token";
+  const params = (segments) => ({ params: Promise.resolve({ segments }) });
+  const version = { version: 2, vigente_desde: "2026-12-09T14:00:00Z", recargo_diario_joven: "15.50",
+    cargo_llenado: "40.00", recargo_atraso_hora: "25.00", horas_atraso_dia_completo: 4 };
+  const calls = [];
+  context.mock.method(global, "fetch", async (url, init) => {
+    calls.push(new URL(url).pathname);
+    assert.equal(init.headers.get("Cookie"), cookie);
+    return Response.json(version);
+  });
+  const request = new NextRequest(origin + "/api/fleet/vehicles/3/surcharges", { headers: { Cookie: cookie } });
+  assert.equal((await GET(request, params(["vehicles", "3", "surcharges"]))).status, 200);
+  const write = new NextRequest(origin + "/api/fleet/vehicles/3/surcharges", {
+    method: "POST", body: "{}", headers: { Cookie: cookie, Origin: origin, "Content-Type": "application/json" } });
+  assert.equal((await POST(write, params(["vehicles", "3", "surcharges"]))).status, 404);
+  assert.deepEqual(calls, ["/api/v1/vehicles/3/surcharges"]);
+
+  const { getVehicleSurcharges } = require("../app/services/vehicle.service.ts");
+  const replies = [version, null, { ...version, cargo_llenado: 40 }];
+  context.mock.method(global, "fetch", async () => Response.json(replies.shift()));
+  assert.deepEqual(await getVehicleSurcharges(3), version);
+  assert.equal(await getVehicleSurcharges(3), null);
+  await assert.rejects(getVehicleSurcharges(3), { status: 502 });
+});
+
 test("fleet upload forwards the original multipart boundary and caps streamed bytes", async (context) => {
   const { NextRequest } = require("next/server");
   const { POST } = require("../app/api/fleet/[...segments]/route.ts");
@@ -941,6 +989,85 @@ test("finance proxy only forwards permitted operations using the server session"
   });
   assert.equal((await POST(mutation, params("payments", "7", "refunds"))).status, 403);
   assert.equal(fetcher.mock.callCount(), 1);
+});
+
+test("finance proxy forwards the settlement plan and its permitted writes", async (context) => {
+  const { NextRequest } = require("next/server");
+  const { GET, POST } = require("../app/api/finance/[...segments]/route.ts");
+  const original = process.env.NEXT_PUBLIC_USE_MOCKS;
+  context.after(() => {
+    if (original === undefined) delete process.env.NEXT_PUBLIC_USE_MOCKS;
+    else process.env.NEXT_PUBLIC_USE_MOCKS = original;
+  });
+  process.env.NEXT_PUBLIC_USE_MOCKS = "false";
+  const site = "https://web.example.test";
+  const session = `autoruta_session=s1_${"a".repeat(43)}`;
+  const calls = [];
+  context.mock.method(global, "fetch", async (url, options) => {
+    assert.equal(options.headers.get("Cookie"), session);
+    calls.push([options.method, new URL(url).pathname]);
+    return Response.json({ revision: "test" });
+  });
+  const send = (method, suffix) => {
+    const path = `rentals/7/${suffix}`;
+    const request = new NextRequest(`${site}/api/finance/${path}`, {
+      method, headers: { Cookie: session, Origin: site, "Content-Type": "application/json" },
+      ...(method === "POST" ? { body: "{}" } : {}),
+    });
+    return (method === "GET" ? GET : POST)(request, { params: Promise.resolve({ segments: path.split("/") }) });
+  };
+  const routes = [["GET", "settlement-plan"], ["POST", "settlement-plan/charge-resolutions"],
+    ["POST", "settlement-plan/approvals"], ["POST", "settlement"], ["POST", "internal-invoice"]];
+  for (const [method, suffix] of routes) assert.equal((await send(method, suffix)).status, 200);
+  assert.equal((await send("POST", "settlement-plan")).status, 404);
+  assert.equal((await send("GET", "settlement-plan/approvals")).status, 404);
+  assert.equal((await send("GET", "internal-invoice")).status, 404);
+  assert.deepEqual(calls, routes.map(([method, suffix]) => [method, `/api/v1/rentals/7/${suffix}`]));
+});
+
+test("guarantee accreditation forwards only a movement UUID and validates the custody receipt", async (context) => {
+  const { NextRequest } = require("next/server");
+  const { POST } = require("../app/api/finance/[...segments]/route.ts");
+  const { remoteFinance, FinancialRequestError } = require("../app/services/remote-finance.service.ts");
+  const original = process.env.NEXT_PUBLIC_USE_MOCKS;
+  context.after(() => {
+    if (original === undefined) delete process.env.NEXT_PUBLIC_USE_MOCKS;
+    else process.env.NEXT_PUBLIC_USE_MOCKS = original;
+  });
+  process.env.NEXT_PUBLIC_USE_MOCKS = "false";
+  const movement = "96ae365f-e8e1-4d7e-9a60-229b4b65ec71";
+  const site = "https://web.example.test";
+  const session = `autoruta_session=s1_${"a".repeat(43)}`;
+  const params = (...segments) => ({ params: Promise.resolve({ segments }) });
+  const upstream = [];
+  context.mock.method(global, "fetch", async (url, options) => {
+    upstream.push(new URL(url).pathname);
+    assert.equal(options.headers.get("Cookie"), session);
+    return Response.json({ detail: { code: "operacion_financiera_no_verificable" } }, { status: 503 });
+  });
+  const post = (path) => POST(new NextRequest(`${site}/api/finance/${path}`, {
+    method: "POST", body: "{}", headers: { Cookie: session, Origin: site, "Content-Type": "application/json" },
+  }), params(...path.split("/")));
+  assert.equal((await post(`reservations/7/guarantee/movements/${movement}/accreditation`)).status, 503);
+  assert.deepEqual(upstream, [`/api/v1/reservations/7/guarantee/movements/${movement}/accreditation`]);
+  assert.equal((await post("reservations/7/guarantee/movements/12/accreditation")).status, 404);
+  assert.equal((await post(`reservations/7/guarantee/movements/${movement}/refund`)).status, 404);
+  assert.equal(upstream.length, 1);
+
+  const receipt = { movement_id: movement, reservation_id: 7, receipt_number: `AG-${movement}`, amount: "20",
+    currency: "BOB", method: "qr", required: "50", in_custody: "20", outstanding: "30", deposit_accredited: false };
+  const replies = [receipt, { ...receipt, receipt_number: `AC-${movement}` }];
+  const sent = [];
+  context.mock.method(global, "fetch", async (url, init) => {
+    sent.push({ url, body: JSON.parse(init.body) });
+    return Response.json(replies.shift());
+  });
+  const intent = { expected_revision: "4", idempotency_key: movement, evidence_pdf: "JVBERi0=" };
+  assert.equal((await remoteFinance.accreditGuarantee(7, movement, intent)).outstanding, "30");
+  assert.equal(sent[0].url, `/api/finance/reservations/7/guarantee/movements/${movement}/accreditation`);
+  assert.deepEqual(sent[0].body, intent);
+  await assert.rejects(remoteFinance.accreditGuarantee(7, movement, intent),
+    (error) => error instanceof FinancialRequestError && error.status === 503);
 });
 
 test("real finance roles distinguish payment recording from invoice and deposit authority", (context) => {

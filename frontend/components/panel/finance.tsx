@@ -10,7 +10,7 @@ import { useResource } from "../ui/use-resource";
 import { RemoteInvoices, RemoteReceivables } from "./remote-finance";
 
 export function InvoicePanel({ permission }: { permission: "read" | "issue" }) {
-  return USE_MOCKS ? <DemoInvoices permission={permission} /> : <RemoteInvoices />;
+  return USE_MOCKS ? <DemoInvoices permission={permission} /> : <RemoteInvoices canIssue={permission === "issue"} />;
 }
 
 function DemoInvoices({ permission }: { permission: "read" | "issue" }) {
@@ -58,8 +58,8 @@ function DemoInvoices({ permission }: { permission: "read" | "issue" }) {
   </div>;
 }
 
-export function ReceivablesPanel() {
-  return USE_MOCKS ? <DemoReceivables /> : <RemoteReceivables />;
+export function ReceivablesPanel({ approvesCredit = false, collects = false }: { approvesCredit?: boolean; collects?: boolean }) {
+  return USE_MOCKS ? <DemoReceivables /> : <RemoteReceivables approvesCredit={approvesCredit} collects={collects} />;
 }
 
 function DemoReceivables() {

@@ -3,11 +3,11 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, PlainSerializer, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, PlainSerializer, StringConstraints, model_validator
 
 from app.models.finance import PaymentMethod
 from app.schemas.delivery import Identifier, Revision
-from app.schemas.finance import Currency, Money, PositiveMoney, decimal_text
+from app.schemas.finance import Currency, Money, PositiveMoney, Reference, decimal_text
 from app.schemas.rental_return import ChargeLine
 
 
@@ -215,6 +215,15 @@ class ReceivableView(Receivable):
     credit_position: CreditPosition | None = None
 
 
+class ReceivableCollection(FinanceContract):
+    idempotency_key: UUID
+    amount: PositiveMoney
+    expected_balance: Money
+    method: PaymentMethod
+    reference: Reference | None = None
+    evidence_pdf: Annotated[str, StringConstraints(max_length=174764, pattern=r"^[A-Za-z0-9+/]+={0,2}$")] | None = None
+
+
 class CreditAuthorization(FinanceContract):
     customer_id: Identifier
     authorization_id: UUID
@@ -225,6 +234,15 @@ class CreditAuthorization(FinanceContract):
     term_days: int = Field(gt=0)
     valid_from: date
     valid_through: date
+
+
+class CompanyCreditApproval(FinanceContract):
+    expected_revision: int = Field(ge=0, le=9223372036854775807)
+    limit: PositiveMoney
+    term_days: int = Field(gt=0, le=2147483647)
+    valid_from: date
+    valid_through: date
+    portfolio_verified: bool
 
 
 class CashMovement(FinanceContract):
@@ -275,14 +293,26 @@ class FinancialIntent(FinanceContract):
 
 
 class RefundIntent(FinancialIntent):
-    event_id: UUID
-    evidence_id: UUID
-    authorization_id: UUID | None = None
+    evidence_pdf: Annotated[str, StringConstraints(max_length=174764, pattern=r"^[A-Za-z0-9+/]+={0,2}$")] | None = None
 
 
-class GuaranteeRefundIntent(FinancialIntent):
+class GuaranteeRefundIntent(RefundIntent):
     contribution_id: UUID
-    evidence_id: UUID
+
+
+class DisbursementReceipt(FinanceContract):
+    disbursement_id: UUID
+    reservation_id: Identifier
+    branch_id: Identifier
+    actor_id: Identifier
+    receipt_number: str
+    amount: PositiveMoney
+    currency: Currency
+    method: PaymentMethod
+    effective_at: AwareDatetime
+    registered_at: AwareDatetime
+    payment_id: Identifier | None = None
+    contribution_id: UUID | None = None
 
 
 class DeductionIntent(FinancialIntent):
@@ -296,5 +326,47 @@ class InvoiceIntent(FinancialIntent):
     request_id: UUID
 
 
-class CashClosingIntent(FinancialIntent):
-    reconciliation_id: UUID
+class CompanyInvoiceRequest(FinanceContract):
+    period_start: date
+    period_end: date
+    idempotency_key: UUID
+
+
+class CashClosingIntent(FinanceContract):
+    business_day: date
+    opening_cash: Money
+    counted_cash: Money
+    idempotency_key: UUID
+    references: dict[Literal["qr", "tarjeta", "transferencia"],
+                     Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]] = Field(default_factory=dict)
+
+
+# Liquidación autoritativa (migración 14). PostgreSQL calcula importes y revisión.
+SettlementRevision = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+
+
+class SettlementPlanRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    revision: SettlementRevision
+
+
+class SettlementChargeResolution(SettlementPlanRequest):
+    charge_id: UUID
+    status: Literal["calculado", "no_aplicable"]
+    amount: Annotated[str, StringConstraints(pattern=r"^[0-9]{1,15}([.][0-9]{1,2})?$")] | None = None
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+    @model_validator(mode="after")
+    def amount_matches_status(self) -> "SettlementChargeResolution":
+        if (self.status == "calculado") != (self.amount is not None):
+            raise ValueError("El importe solo acompaña un cargo calculado.")
+        return self
+
+
+class SettlementConfirmation(SettlementPlanRequest):
+    key: UUID
+    reference: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)] | None = None
+    return_evidence: dict[UUID, Annotated[str, StringConstraints(
+        max_length=174764, pattern=r"^[A-Za-z0-9+/]+={0,2}$",
+    )]] | None = None

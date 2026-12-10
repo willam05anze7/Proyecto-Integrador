@@ -116,6 +116,18 @@ class VehicleRepository:
             "p_item": item, "p_values": values or {},
         }).execute().data
 
+    def save_with_surcharges(
+        self, action: str, actor: int, vehicle: int | None, values: dict, surcharges: dict,
+    ):
+        """Guarda vehículo y recargos en una sola transacción de PostgreSQL."""
+        return self.client.rpc("autoruta_fleet_save_vehicle", {
+            "p_action": action, "p_actor": actor, "p_vehicle": vehicle,
+            "p_values": values, "p_surcharges": surcharges,
+        }).execute().data
+
+    def surcharges(self, actor: int, vehicle: int) -> dict | None:
+        return self.client.rpc("autoruta_vehicle_surcharges", {"p_actor": actor, "p_vehicle": vehicle}).execute().data
+
     def options(self):
         branches = self.client.table("sucursal").select("id_sucursal,nombre").order("nombre").execute().data
         categories = self.client.table("categoria").select("id_categoria,nombre").order("nombre").execute().data

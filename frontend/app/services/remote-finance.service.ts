@@ -12,7 +12,7 @@ export type PaymentIntent = MovementIntent & { kind: PaymentKind; charge_id?: st
 export type AccreditAdvance = Intent & { evidence_pdf?: string };
 type AccreditationReceipt = {
   payment_id: number; receipt_number: string; amount: Money; currency: string;
-  reservation_confirmed: true;
+  reservation_confirmed: boolean;
 };
 type Receipt = {
   receipt_number: string; amount: Money; currency: string; method: Method;
@@ -23,6 +23,11 @@ export type PaymentReceipt = Receipt & {
 };
 export type GuaranteeMovement = Receipt & {
   movement_id: string; accreditation: Accreditation; nature: "aporte" | "deduccion" | "devolucion" | "reverso";
+  accreditation_receipt?: string | null;
+};
+export type GuaranteeAccreditationReceipt = {
+  movement_id: string; reservation_id: number; receipt_number: string; amount: Money; currency: string;
+  method: Method; required: Money; in_custody: Money; outstanding: Money; deposit_accredited: boolean;
 };
 type GuaranteeBalance = { currency: string; required: Money; in_custody: Money; outstanding: Money };
 type ReservationSummary = {
@@ -42,6 +47,10 @@ type Settlement = {
   pending_charge_ids: string[]; open_obligations: string[]; ready: boolean;
   determined_charges: { charge_id: string; line: { concept: string; amount: Money; currency: string } }[];
 };
+export type DisbursementReceipt = {
+  disbursement_id: string; receipt_number: string; amount: Money; currency: string; method: Method;
+};
+export type DisbursementIntent = Intent & { evidence_pdf?: string };
 type Invoice = {
   invoice_id: number; customer_id: number; request_id: string; issued_at: string;
   kind: "individual" | "empresarial"; document: "interno" | "fiscal"; total: Money;
@@ -60,6 +69,10 @@ type Receivable = {
   status: "vigente" | "en_mora" | "saldada";
   credit_position: { limit: Money; used: Money; available: Money; overdue: boolean } | null;
 };
+export type ReceivableCollection = {
+  idempotency_key: string; amount: Money; expected_balance: Money; method: Method;
+  reference?: string; evidence_pdf?: string;
+};
 type Closing = {
   closing_id: string; actor_id: number; branch_id: number; responsible_id: number;
   starts_at: string; ends_at: string; currency: string; receipt_number: string;
@@ -68,6 +81,15 @@ type Closing = {
   totals: { method: Method; collections: Money; deposits: Money; refunds: Money;
     guarantee_returns: Money; deductions: Money; reversals: Money; expected_flow: Money }[];
 };
+export type ClosingIntent = {
+  business_day: string; opening_cash: Money; counted_cash: Money; idempotency_key: string;
+  references: Record<string, string>;
+};
+export type CompanyCreditIntent = {
+  expected_revision: number; limit: Money; term_days: number;
+  valid_from: string; valid_through: string; portfolio_verified: boolean;
+};
+export type CompanyInvoiceIntent = { period_start: string; period_end: string; idempotency_key: string };
 
 export class FinancialRequestError extends Error {
   constructor(readonly status: number) { super(`Finance HTTP ${status}`); }
@@ -76,7 +98,7 @@ export class FinancialRequestError extends Error {
 const decimal = /^-?(?:0|[1-9]\d{0,17})(?:\.\d{1,10})?$/;
 const moneyFields = new Set([
   "amount", "applied", "total", "subtotal", "discount", "required", "in_custody", "outstanding", "pending", "returned",
-  "agreed_price", "advance_required", "advance_accredited", "advance_pending",
+  "agreed_price", "advance_required", "advance_accredited", "advance_pending", "credit_amount",
   "due", "accredited", "covered_by_guarantee", "balance", "authorized_credit", "custody",
   "counted_cash", "cash_difference", "collections", "deposits", "refunds", "guarantee_returns",
   "deductions", "reversals", "expected_flow",
@@ -111,9 +133,16 @@ async function request<T>(path: string, body?: object, list = false): Promise<T>
     throw new FinancialRequestError(503);
   }
   validateMoneyFields(value);
-  if (body && path.endsWith("/accreditation")) {
+  if (body && /\/guarantee\/movements\/[0-9a-f-]{36}\/accreditation$/.test(path)) {
+    const receipt = value as Partial<GuaranteeAccreditationReceipt>;
+    if (typeof receipt.deposit_accredited !== "boolean" || typeof receipt.movement_id !== "string" ||
+        typeof receipt.receipt_number !== "string" || !receipt.receipt_number.startsWith("AG-") ||
+        typeof receipt.amount !== "string" || receipt.currency !== "BOB") {
+      throw new FinancialRequestError(503);
+    }
+  } else if (body && path.endsWith("/accreditation")) {
     const receipt = value as Partial<AccreditationReceipt>;
-    if (receipt.reservation_confirmed !== true || typeof receipt.payment_id !== "number" ||
+    if (typeof receipt.reservation_confirmed !== "boolean" || typeof receipt.payment_id !== "number" ||
         typeof receipt.receipt_number !== "string" || !receipt.receipt_number.startsWith("AC-") ||
         typeof receipt.amount !== "string" || receipt.currency !== "BOB") {
       throw new FinancialRequestError(503);
@@ -138,6 +167,32 @@ function list<T>(path: string, offset: number, filters?: Record<string, string>)
   return request<T[]>(`${path}?${page(offset, filters)}`, undefined, true);
 }
 
+// Liquidación autoritativa (migración 14): PostgreSQL calcula importes, propuesta y revisión.
+export type SettlementCharge = {
+  id: string; source: "devolucion" | "incidente"; concept: string; amount?: string; undetermined: boolean;
+  paid: string; deducted: string; remaining: string;
+};
+export type SettlementMovement = { contribution_id: string; method: Method; amount: string; charge_id?: string };
+export type SettlementPlan = {
+  rental_id: number; reservation_id: number; branch_id: number; currency: string; revision: string;
+  return_registered: boolean; settled: boolean; price: string; rental_paid: string; pending_accreditation: string;
+  rental_outstanding: string; charges: SettlementCharge[]; pending_charges: number; charges_outstanding: string;
+  credit_amount?: string;
+  guarantee_available: string;
+  proposal?: { deductions: SettlementMovement[]; returns: SettlementMovement[] };
+  approvals?: { id: string; charge_id: string; amount: string }[];
+};
+export type SettlementResolution = {
+  revision: string; charge_id: string; status: "calculado" | "no_aplicable"; amount?: string; reason: string;
+};
+export type SettlementConfirmation = {
+  revision: string; key: string; reference?: string; return_evidence?: Record<string, string>;
+};
+export type SettlementReceipt = {
+  settlement_id: string; rental_id: number; currency: string; deducted: string; returned: string; receipt_number: string;
+  credit_amount?: string;
+};
+
 export const remoteFinance = {
   summary: (id: number) => request<ReservationSummary>(`reservations/${id}/finance-summary`),
   payments: (id: number, offset = 0) => list<PaymentReceipt>(`reservations/${id}/payments`, offset),
@@ -148,21 +203,38 @@ export const remoteFinance = {
   guarantee: (id: number) => request<GuaranteeBalance>(`reservations/${id}/guarantee`),
   movements: (id: number, offset = 0) => list<GuaranteeMovement>(`reservations/${id}/guarantee/movements`, offset),
   recordGuarantee: (id: number, body: MovementIntent) => request<GuaranteeMovement>(`reservations/${id}/guarantee/movements`, body),
+  accreditGuarantee: (id: number, movement: string, body: AccreditAdvance) =>
+    request<GuaranteeAccreditationReceipt>(`reservations/${id}/guarantee/movements/${movement}/accreditation`, body),
   deduct: (id: number, body: Intent & {
     contribution_id: string; charge_id: string; charge_revision: string; authorization_id: string;
   }) => request<Receipt>(`reservations/${id}/guarantee/deductions`, body),
-  returnGuarantee: (id: number, body: Intent & { contribution_id: string; evidence_id: string }) =>
-    request<Receipt>(`reservations/${id}/guarantee/refunds`, body),
+  returnGuarantee: (id: number, body: DisbursementIntent & { contribution_id: string }) =>
+    request<DisbursementReceipt>(`reservations/${id}/guarantee/refunds`, body),
+  guaranteeDisbursements: (id: number, offset = 0) =>
+    list<DisbursementReceipt>(`reservations/${id}/guarantee/disbursements`, offset),
+  paymentDisbursements: (id: number, offset = 0) =>
+    list<DisbursementReceipt>(`payments/${id}/disbursements`, offset),
   refunds: (id: number, offset = 0) => list<RefundReceipt>(`payments/${id}/refunds`, offset),
   refundEntitlement: (id: number) => request<RefundEntitlement>(`payments/${id}/refund-entitlement`),
-  recordRefund: (id: number, body: Intent & { event_id: string; evidence_id: string; authorization_id?: string }) =>
-    request<RefundReceipt>(`payments/${id}/refunds`, body),
+  recordRefund: (id: number, body: DisbursementIntent) =>
+    request<DisbursementReceipt>(`payments/${id}/refunds`, body),
   settlement: (id: number) => request<Settlement>(`rentals/${id}/settlement`),
-  confirmSettlement: (id: number, body: Intent) => request<Settlement>(`rentals/${id}/settlement`, body),
+  settlementPlan: (id: number) => request<SettlementPlan>(`rentals/${id}/settlement-plan`),
+  resolveSettlementCharge: (id: number, body: SettlementResolution) =>
+    request<SettlementPlan>(`rentals/${id}/settlement-plan/charge-resolutions`, body),
+  approveSettlement: (id: number, revision: string) =>
+    request<SettlementPlan>(`rentals/${id}/settlement-plan/approvals`, { revision }),
+  confirmSettlement: (id: number, body: SettlementConfirmation) =>
+    request<SettlementReceipt>(`rentals/${id}/settlement`, body),
   invoices: (offset = 0) => list<Invoice>("invoices", offset),
   invoice: (id: number) => request<InvoiceDetail>(`invoices/${id}`),
+  issueInternalInvoice: (id: number) => request<InvoiceDetail>(`rentals/${id}/internal-invoice`, {}),
+  issueCompanyInvoice: (id: number, body: CompanyInvoiceIntent) => request<InvoiceDetail>(`company-invoices/${id}`, body),
   recordInvoice: (body: Intent & { request_id: string }) => request<Invoice>("invoices", body),
   receivables: (offset = 0, filters?: Record<string, string>) => list<Receivable>("receivables", offset, filters),
+  collectReceivable: (id: string, body: ReceivableCollection) => request<PaymentReceipt>(`receivables/${id}/payments`, body),
   closings: (offset = 0) => list<Closing>("cash-closings", offset),
-  close: (body: Intent & { reconciliation_id: string }) => request<Closing>("cash-closings", body),
+  close: (body: ClosingIntent) => request<Closing>("cash-closings", body),
+  approveCompanyCredit: (customer: number, body: CompanyCreditIntent) =>
+    request<{ customer_id: number; authorization_id: string; revision: string }>(`company-credit/${customer}`, body),
 };

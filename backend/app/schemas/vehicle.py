@@ -1,8 +1,9 @@
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, PlainSerializer, field_validator, model_validator
 
 from app.schemas.branch import ConfigurationInput, ConfigurationPatch
 
@@ -10,6 +11,26 @@ Identifier = Annotated[int, Field(gt=0, le=2147483647, strict=True)]
 Money = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 ShortText = Annotated[str, Field(min_length=1, max_length=150)]
 Odometer = Annotated[int, Field(ge=0, le=2147483647, strict=True)]
+SurchargeAmount = Annotated[
+    Decimal, Field(ge=0, lt=10**8, max_digits=10, decimal_places=2, allow_inf_nan=False),
+    PlainSerializer(lambda value: format(value, "f"), return_type=str, when_used="json"),
+]
+
+
+class VehicleSurcharges(BaseModel):
+    """Importes que el dueño define para el vehículo (RN002, RN016 y RN017)."""
+
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    recargo_diario_joven: SurchargeAmount
+    cargo_llenado: SurchargeAmount
+    recargo_atraso_hora: SurchargeAmount
+    horas_atraso_dia_completo: int = Field(strict=True, ge=2, le=24)
+
+
+class VehicleSurchargesResponse(VehicleSurcharges):
+    model_config = ConfigDict(extra="ignore")
+    version: int
+    vigente_desde: AwareDatetime
 
 
 class VehiclePatch(ConfigurationPatch):
@@ -25,6 +46,7 @@ class VehiclePatch(ConfigurationPatch):
     id_categoria: Identifier | None = None
     tipo_combustible: ShortText | None = None
     transmision: ShortText | None = None
+    recargos: VehicleSurcharges | None = None
 
     @model_validator(mode="after")
     def require_changes(self):

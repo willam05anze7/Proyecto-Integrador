@@ -1,5 +1,6 @@
 from contextlib import contextmanager
 from typing import Annotated
+from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
@@ -11,7 +12,10 @@ from app.core.config import get_settings
 from app.core.database import get_supabase_client
 from app.models.user import UserProfile
 from app.repositories.finance_repository import FinanceRepository
-from app.schemas.finance import AccreditAdvance, AccreditationReceipt, GuaranteeBalance, GuaranteeMovement, PaymentReceipt, RegisterGuarantee, RegisterPayment
+from app.schemas.finance import (
+    AccreditAdvance, AccreditGuarantee, AccreditationReceipt, GuaranteeAccreditationReceipt, GuaranteeBalance,
+    GuaranteeMovement, PaymentReceipt, RegisterGuarantee, RegisterPayment,
+)
 from app.services.finance_service import FinanceConflict, FinanceNotFound, FinanceService
 
 router = APIRouter(tags=["Pagos y garantías"])
@@ -50,6 +54,7 @@ def finance_errors(response: Response):
         conflicts = {
             "AF409": "operacion_financiera_incompatible", "AF410": "idempotencia_en_conflicto",
             "AF412": "revision_modificada", "AF422": "moneda_incompatible",
+            "AF403": "autorizacion_requerida",
         }
         if error.code in conflicts:
             raise HTTPException(409, {"code": conflicts[error.code]}, headers=NO_STORE) from error
@@ -101,3 +106,15 @@ def record_guarantee(reservation_id: RecordId, body: RegisterGuarantee, actor: G
     require_finance_writes()
     with finance_errors(response):
         return get_finance_service().record_guarantee(actor, reservation_id, body)
+
+
+@router.post(
+    "/reservations/{reservation_id}/guarantee/movements/{movement_id}/accreditation",
+    response_model=GuaranteeAccreditationReceipt,
+)
+def accredit_guarantee(
+    reservation_id: RecordId, movement_id: UUID, body: AccreditGuarantee, actor: Cashier, response: Response,
+):
+    require_finance_writes()
+    with finance_errors(response):
+        return get_finance_service().accredit_guarantee(actor, reservation_id, movement_id, body)

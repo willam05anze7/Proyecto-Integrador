@@ -42,6 +42,7 @@ def customer_errors():
         responses = {
             "AR403": (403, "No tienes permiso para esta operación."),
             "AR404": (404, "Cliente no encontrado."),
+            "AR409": (409, "La clasificación empresarial requiere un cliente activo sin historial de alquiler pendiente de conciliación."),
             "AR422": (422, "Los datos enviados no son válidos."),
             "23505": (409, "Ya existe un cliente con ese documento o correo."),
         }

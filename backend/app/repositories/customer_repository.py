@@ -73,6 +73,11 @@ class CustomerRepository:
             "p_values":   values,
         }).execute().data
 
+    def register_company(self, actor_id: int, customer_id: int) -> dict:
+        return self.client.rpc("autoruta_customer_company_register", {
+            "p_actor": actor_id, "p_customer": customer_id,
+        }).execute().data
+
     # ------------------------------------------------------------------
     # Autoedición del cliente (escribe directo — campos permitidos limitados)
     # ------------------------------------------------------------------

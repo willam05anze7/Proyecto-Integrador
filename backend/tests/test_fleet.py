@@ -69,6 +69,44 @@ class FleetRoutesTests(TestCase):
         self.assertEqual(self.client.put(VEHICLES + "/AB123", json=INPUT | {"estado": "disponible"}).status_code, 422)
         self.assertEqual(self.client.delete(VEHICLES + "/8").status_code, 405)
 
+    def test_owner_saves_vehicle_and_surcharges_in_one_rpc(self):
+        surcharges = {"recargo_diario_joven": "15.50", "cargo_llenado": 40, "recargo_atraso_hora": "25",
+                      "horas_atraso_dia_completo": 4}
+        self.repository.save_with_surcharges.return_value = 8
+        result = self.client.post(VEHICLES, json=INPUT | {"recargos": surcharges})
+        self.assertEqual(result.status_code, 201, result.text)
+        self.repository.write.assert_not_called()
+        self.repository.save_with_surcharges.assert_called_once_with(
+            "create_vehicle", 31, None, INPUT | {"placa": "AB123"},
+            {"recargo_diario_joven": "15.50", "cargo_llenado": "40", "recargo_atraso_hora": "25",
+             "horas_atraso_dia_completo": 4},
+        )
+        self.assertEqual(self.client.patch(VEHICLES + "/8", json={"recargos": surcharges}).status_code, 200)
+        self.assertEqual(self.repository.save_with_surcharges.call_args.args[:3], ("edit_vehicle", 31, 8))
+        for invalid in ({"recargo_diario_joven": "-1"}, {"cargo_llenado": "1.001"}, {"horas_atraso_dia_completo": 1},
+                        {"horas_atraso_dia_completo": 25}, {"horas_atraso_dia_completo": "4"}, {"otro": "1"}):
+            with self.subTest(invalid=invalid):
+                body = {"recargos": surcharges | invalid}
+                self.assertEqual(self.client.patch(VEHICLES + "/8", json=body).status_code, 422)
+        self.assertEqual(self.client.patch(VEHICLES + "/8", json={"recargos": {"cargo_llenado": "1"}}).status_code, 422)
+        self.assertEqual(self.repository.save_with_surcharges.call_count, 2)
+
+        self.repository.surcharges.return_value = None
+        self.assertIsNone(self.client.get(VEHICLES + "/8/surcharges").json())
+        self.repository.surcharges.return_value = surcharges | {
+            "recargo_diario_joven": "15.50", "cargo_llenado": "40.00", "version": 2,
+            "vigente_desde": "2026-12-09T10:00:00-04:00"}
+        current = self.client.get(VEHICLES + "/8/surcharges").json()
+        self.assertEqual((current["version"], current["cargo_llenado"]), (2, "40.00"))
+        self.repository.surcharges.assert_called_with(31, 8)
+        self.repository.surcharges.side_effect = APIError({"code": "AR403", "message": "private"})
+        self.assertEqual(self.client.get(VEHICLES + "/8/surcharges").status_code, 403)
+        self.profile = replace(self.profile, rol="Vendedor")
+        self.repository.save_with_surcharges.reset_mock()
+        self.assertEqual(self.client.patch(VEHICLES + "/8", json={"recargos": surcharges}).status_code, 403)
+        self.assertEqual(self.client.get(VEHICLES + "/8/surcharges").status_code, 403)
+        self.repository.save_with_surcharges.assert_not_called()
+
     def test_vehicle_duplicate_foreign_keys_and_audit_gate(self):
         for label, code, status in (("placa", "23505", 409), ("modelo", "23503", 422),
                                     ("sucursal", "23503", 422), ("categoria", "23503", 422),

@@ -19,7 +19,7 @@ const emptyClient: Client = {
 };
 
 export function ClientDirectory({ session }: { session: Session }) {
-  return USE_MOCKS ? <DemoClientDirectory session={session} /> : <RemoteCustomerDirectory />;
+  return USE_MOCKS ? <DemoClientDirectory session={session} /> : <RemoteCustomerDirectory canRegisterCompany={session.role === "owner"} />;
 }
 
 function DemoClientDirectory({ session }: { session: Session }) {

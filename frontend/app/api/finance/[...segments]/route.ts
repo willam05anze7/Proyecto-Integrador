@@ -1,13 +1,14 @@
 ﻿import { NextResponse, type NextRequest } from "next/server";
 import { WEB_SESSION_COOKIE } from "../../../../lib/web-auth";
-import { boundedBody, requestBackend } from "../../../../lib/web-auth-server";
+import { boundedBody, hasSameOrigin, requestBackend } from "../../../../lib/web-auth-server";
 
 const record = "[1-9][0-9]{0,9}";
 const read = new RegExp(
-  `^(?:reservations/${record}/(?:payments|finance-summary|guarantee(?:/movements)?)|payments/${record}/(?:receipt|refunds|refund-entitlement)|rentals/${record}/settlement|invoices(?:/${record})?|receivables|cash-closings)$`,
+  `^(?:reservations/${record}/(?:payments|finance-summary|guarantee(?:/(?:movements|disbursements))?)|payments/${record}/(?:receipt|refunds|refund-entitlement|disbursements)|rentals/${record}/settlement(?:-plan)?|invoices(?:/${record})?|receivables|cash-closings)$`,
 );
+const movement = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const write = new RegExp(
-  `^(?:reservations/${record}/(?:payments(?:/${record}/accreditation)?|guarantee/(?:movements|deductions|refunds))|payments/${record}/refunds|rentals/${record}/settlement|invoices|cash-closings)$`,
+  `^(?:reservations/${record}/(?:payments(?:/${record}/accreditation)?|guarantee/(?:movements(?:/${movement}/accreditation)?|deductions|refunds))|payments/${record}/refunds|rentals/${record}/(?:internal-invoice|settlement(?:-plan/(?:charge-resolutions|approvals))?)|receivables/${movement}/payments|company-(?:credit|invoices)/${record}|invoices|cash-closings)$`,
 );
 type Context = { params: Promise<{ segments: string[] }> };
 
@@ -25,11 +26,13 @@ async function forward(request: NextRequest, { params }: Context) {
   const token = request.cookies.get(WEB_SESSION_COOKIE)?.value;
   if (!token) return fail(401, "sesion_requerida");
   const origin = request.headers.get("origin");
-  if (method === "POST" && origin !== request.nextUrl.origin) return fail(403, "origen_no_autorizado");
+  if (method === "POST" && !hasSameOrigin(request, origin)) return fail(403, "origen_no_autorizado");
   const contentType = request.headers.get("content-type")?.split(";")[0];
   if (method === "POST" && contentType !== "application/json") return fail(415, "formato_no_admitido");
   try {
-    const body = method === "POST" ? await boundedBody(request.body, path.endsWith("/accreditation") ? 176 * 1024 : 16 * 1024) : undefined;
+    const bodyLimit = path.endsWith("/settlement") ? 1900 * 1024
+      : (/\/(?:accreditation|refunds)$/.test(path) || path.startsWith("receivables/")) ? 176 * 1024 : 16 * 1024;
+    const body = method === "POST" ? await boundedBody(request.body, bodyLimit) : undefined;
     if (body === null) return fail(413, "solicitud_demasiado_grande");
     const query = method === "GET" ? request.nextUrl.search : "";
     const result = await requestBackend(`/${path}${query}`, method, token,

@@ -174,6 +174,47 @@ class FinanceHttpTests(TestCase):
         self.assertEqual([call.args[0] for call in self.db.rpc.call_args_list],
                          ["autoruta_record_guarantee", "autoruta_guarantee_balance", "autoruta_read_guarantee"])
 
+    def test_cashier_accredits_guarantee_with_server_amounts(self):
+        movement = str(uuid4())
+        intent = {"expected_revision": "4", "idempotency_key": str(uuid4()),
+                  "evidence_pdf": "JVBERi0xLjQK"}
+        receipt = {
+            "movement_id": movement, "reservation_id": 7, "receipt_number": "AG-" + str(uuid4()),
+            "actor_id": 11, "branch_id": 2, "amount": "20.00", "currency": "BOB", "method": "qr",
+            "effective_at": NOW.isoformat(), "accredited_at": NOW.isoformat(),
+            "required": "50.00", "in_custody": "20.00", "outstanding": "30.00", "deposit_accredited": False,
+        }
+        self.db.rpc.return_value.execute.return_value.data = receipt
+        response = self.client.post(f"{BASE}/guarantee/movements/{movement}/accreditation", json=intent)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["outstanding"], "30")
+        self.assertFalse(response.json()["deposit_accredited"])
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        self.db.rpc.assert_called_once_with("autoruta_accredit_guarantee", {
+            "p_actor": 11, "p_branch": 2, "p_reservation": 7, "p_contribution": movement, "p_request": intent,
+        })
+        for injected in ({"amount": "50"}, {"method": "efectivo"}, {"evidence_pdf": "no válido"}):
+            with self.subTest(injected=injected):
+                invalid = self.client.post(f"{BASE}/guarantee/movements/{movement}/accreditation", json=intent | injected)
+                self.assertEqual(invalid.status_code, 422)
+        self.db.rpc.reset_mock()
+        for role in ("Vendedor", "Administrador", "Entrega y recepción"):
+            with self.subTest(role=role):
+                self.profile = replace(self.profile, rol=role)
+                denied = self.client.post(f"{BASE}/guarantee/movements/{movement}/accreditation", json=intent)
+                self.assertEqual(denied.status_code, 403)
+        self.db.rpc.assert_not_called()
+        self.profile = replace(self.profile, rol="Cajero")
+        for code, status in (("AF404", 404), ("AF409", 409), ("AF410", 409), ("AF412", 409), ("AF503", 503)):
+            with self.subTest(code=code):
+                self.db.rpc.return_value.execute.side_effect = APIError({"code": code, "message": "private"})
+                failed = self.client.post(f"{BASE}/guarantee/movements/{movement}/accreditation", json=intent)
+                self.assertEqual(failed.status_code, status)
+        self.settings.finance_writes_enabled = False
+        self.db.rpc.reset_mock()
+        self.assertEqual(self.client.post(f"{BASE}/guarantee/movements/{movement}/accreditation", json=intent).status_code, 503)
+        self.db.rpc.assert_not_called()
+
     def test_payments_and_receipt_read_with_pagination(self):
         self.db.rpc.return_value.execute.side_effect = [
             SimpleNamespace(data=[payment_receipt()]), SimpleNamespace(data=payment_receipt()),

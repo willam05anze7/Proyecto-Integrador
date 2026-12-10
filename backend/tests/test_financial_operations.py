@@ -1,5 +1,6 @@
 ﻿from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 from uuid import uuid4
@@ -26,6 +27,7 @@ D = Decimal
 ZONE = timezone(timedelta(hours=-4))
 PICKUP = datetime(2026, 12, 8, 10, tzinfo=ZONE)
 TODAY = PICKUP.date()
+SAME_ORIGIN = {"Origin": "http://testserver"}
 
 
 class FinancialRoutesTests(TestCase):
@@ -50,6 +52,50 @@ class FinancialRoutesTests(TestCase):
         with patch("app.api.routes.financial_operations.read_projection", return_value=source):
             self.assertEqual(self.client.get("/api/v1/rentals/1/settlement").status_code, 404)
             self.assertEqual(self.client.get("/api/v1/rentals/2/settlement").status_code, 404)
+
+    def settlement_call(self, **options):
+        return patch("app.api.routes.financial_operations.FinanceRepository.settlement_operation", **options)
+
+    def allow_writes(self):
+        self.enterContext(patch("app.api.routes.financial_operations.get_supabase_client"))
+        self.enterContext(patch("app.api.routes.financial_operations.require_finance_writes"))
+        self.enterContext(patch("app.api.dependencies.get_settings",
+                                return_value=SimpleNamespace(frontend_origins=[SAME_ORIGIN["Origin"]])))
+
+    def test_settlement_plan_comes_from_postgresql_and_stays_in_branch(self):
+        self.actor("Cajero")
+        self.enterContext(patch("app.api.routes.financial_operations.get_supabase_client"))
+        plan = {"rental_id": 7, "branch_id": 2, "revision": "a" * 64, "rental_outstanding": "0.00"}
+        with self.settlement_call(return_value=plan) as call:
+            response = self.client.get("/api/v1/rentals/7/settlement-plan")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["revision"], "a" * 64)
+        self.assertEqual(call.call_args.args[2:4], ("preview", 7))
+        with self.settlement_call(return_value={**plan, "branch_id": 9}):
+            self.assertEqual(self.client.get("/api/v1/rentals/7/settlement-plan").status_code, 404)
+
+    def test_settlement_confirmation_maps_missing_authorization(self):
+        self.actor("Cajero")
+        self.allow_writes()
+        body = {"revision": "b" * 64, "key": str(uuid4()), "reference": "Efectivo en caja"}
+        with self.settlement_call(side_effect=APIError({"code": "AF403", "message": "authorization"})):
+            response = self.client.post("/api/v1/rentals/7/settlement", json=body, headers=SAME_ORIGIN)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["detail"]["code"], "autorizacion_requerida")
+        receipt = {"rental_id": 7, "settlement_id": str(uuid4()), "deducted": "40.00", "returned": "10.00"}
+        with self.settlement_call(return_value=receipt) as call:
+            response = self.client.post("/api/v1/rentals/7/settlement", json=body, headers=SAME_ORIGIN)
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(call.call_args.args[2], "settle")
+        self.assertEqual(call.call_args.args[4]["key"], body["key"])
+
+    def test_settlement_charge_resolution_requires_amount_only_when_calculated(self):
+        self.actor("Administrador")
+        self.allow_writes()
+        response = self.client.post("/api/v1/rentals/7/settlement-plan/charge-resolutions", headers=SAME_ORIGIN, json={
+            "revision": "c" * 64, "charge_id": str(uuid4()), "status": "calculado", "reason": "Factura de combustible",
+        })
+        self.assertEqual(response.status_code, 422)
 
     def test_wrong_role_cannot_read_cash_closings(self):
         self.actor("Mantenimiento")
@@ -202,4 +248,4 @@ class FinancialOperationsTests(TestCase):
     def charge(status="calculado"):
         return VerifiedCharge(charge_id=uuid4(), revision="r1", paid=4 if status == "calculado" else 0, deducted=0,
                               line=ChargeLine(concept="combustible", status=status, currency="BOB",
-                                              amount=10 if status == "calculado" else None, reason="prueba"))
+                                              amount=10 if status == "calculado" else None, reason="prueba"))

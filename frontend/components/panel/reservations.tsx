@@ -52,7 +52,6 @@ function ReservationTermsSettings() {
         const terms = await publishReservationTerms({
           version: String(values.get("version")).trim(),
           text: String(values.get("text")).trim(),
-          recargo_diario_joven: String(values.get("daily")) || undefined,
         });
         setPublished(terms.version);
         form.reset();
@@ -65,10 +64,7 @@ function ReservationTermsSettings() {
       <fieldset className="stack" disabled={busy}>
         <label>{t("Versión")}<input name="version" required maxLength={100} /></label>
         <label>{t("Texto aprobado de los términos")}<textarea name="text" required maxLength={20000} /></label>
-        <label>{t("Recargo diario autorizado para conductores de 21 a 24 años (BOB)")}
-          <input name="daily" type="number" min="0" max="9999999999.99" step="0.01" />
-        </label>
-        <p>{t("Si dejas el recargo vacío, se conserva el importe vigente. La versión se aplica a las reservas nuevas al publicarla.")}</p>
+        <p>{t("La versión se aplica a las reservas nuevas al publicarla. Los recargos por conductor joven, llenado y atraso se definen en cada vehículo.")}</p>
         <button className="button">{t(busy ? "Publicando…" : "Publicar términos")}</button>
       </fieldset>
       {published && <p role="status">{t("Términos publicados")} · {published}</p>}

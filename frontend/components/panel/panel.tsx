@@ -86,8 +86,8 @@ function ModuleContent({ session, module }: { session: Session; module: Module }
   if (!USE_MOCKS && module === "cleaning") return <RemoteCleaning canComplete={manages} />;
   if (!USE_MOCKS && module === "billing") return <PaymentForm session={session} module={module} />;
   if (!USE_MOCKS && module === "invoices") return <InvoicePanel permission={manages ? "issue" : "read"} />;
-  if (!USE_MOCKS && module === "receivables") return <ReceivablesPanel />;
-  if (!USE_MOCKS && module === "register") return <RemoteClosings />;
+  if (!USE_MOCKS && module === "receivables") return <ReceivablesPanel approvesCredit={session.role === "owner"} collects={session.role === "billing"} />;
+  if (!USE_MOCKS && module === "register") return <RemoteClosings role={session.role} />;
   if (!USE_MOCKS && module === "workshop") return <><Workshop role={session.role} /><Incidents role={session.role} context="workshop" /></>;
   if (!USE_MOCKS && module === "incidents") return <Incidents role={session.role} context="incidents" />;
   if (!USE_MOCKS && module === "parts") return <RemoteParts role={session.role} />;

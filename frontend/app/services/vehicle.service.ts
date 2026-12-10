@@ -1,5 +1,5 @@
 import { AuthApiError, requestJson } from "./auth.service";
-import type { FleetVehicle, PublicVehicle, VehicleInput } from "../models/vehicle";
+import type { FleetVehicle, PublicVehicle, VehicleInput, VehicleSurchargesVersion } from "../models/vehicle";
 import type { Modelo, Sucursal, Categoria } from "../models/schema";
 
 export function fleetRequest(path: string, method = "GET", body?: object | FormData) {
@@ -77,6 +77,19 @@ export async function updateVehicle(id: number, vehicle: VehicleInput): Promise<
   const payload = await fleetRequest(`/vehicles/${id}`, "PATCH", values);
   if (!isVehicle(payload)) throw new AuthApiError("El servicio devolvió datos de flota inválidos.", 502);
   return payload as FleetVehicle;
+}
+
+const amount = /^(?:0|[1-9]\d{0,7})(?:\.\d{1,2})?$/;
+
+export async function getVehicleSurcharges(id: number): Promise<VehicleSurchargesVersion | null> {
+  const value = await fleetRequest(`/vehicles/${id}/surcharges`);
+  if (value === null) return null;
+  const row = value as Partial<VehicleSurchargesVersion>;
+  if (!row || typeof row.version !== "number" || !Number.isInteger(row.horas_atraso_dia_completo) ||
+      ![row.recargo_diario_joven, row.cargo_llenado, row.recargo_atraso_hora].every((item) => typeof item === "string" && amount.test(item))) {
+    throw new AuthApiError("El servicio devolvió recargos inválidos.", 502);
+  }
+  return row as VehicleSurchargesVersion;
 }
 
 export async function uploadVehicleImage(id: number, image: File): Promise<void> {

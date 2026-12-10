@@ -1,6 +1,6 @@
 ﻿import { NextResponse, type NextRequest } from "next/server";
 import { WEB_SESSION_COOKIE } from "../../../../lib/web-auth";
-import { requestBackend } from "../../../../lib/web-auth-server";
+import { hasSameOrigin, requestBackend } from "../../../../lib/web-auth-server";
 
 const kinds = new Set([
   "dashboard", "financial", "revenue", "costs", "vehicle-profitability", "fleet", "reservations",
@@ -29,7 +29,7 @@ async function forward(request: NextRequest, context: Context) {
   const token = request.cookies.get(WEB_SESSION_COOKIE)?.value;
   if (!token) return fail(401);
   const origin = request.headers.get("origin");
-  if (request.method === "POST" && origin !== request.nextUrl.origin) return fail(403);
+  if (request.method === "POST" && !hasSameOrigin(request, origin)) return fail(403);
   try {
     const query = request.method === "GET" ? request.nextUrl.search : "";
     const upstream = await requestBackend(`/${segments.join("/")}${query}`, request.method, token,

@@ -1,6 +1,11 @@
+from uuid import UUID
+
 from app.models.user import UserProfile
 from app.repositories.finance_repository import FinanceStore
-from app.schemas.finance import AccreditAdvance, AccreditationReceipt, GuaranteeBalance, GuaranteeMovement, PaymentReceipt, RegisterGuarantee, RegisterPayment
+from app.schemas.finance import (
+    AccreditAdvance, AccreditGuarantee, AccreditationReceipt, GuaranteeAccreditationReceipt, GuaranteeBalance,
+    GuaranteeMovement, PaymentReceipt, RegisterGuarantee, RegisterPayment,
+)
 
 
 class FinanceNotFound(Exception):
@@ -44,3 +49,8 @@ class FinanceService:
 
     def record_guarantee(self, actor: UserProfile, reservation: int, request: RegisterGuarantee) -> GuaranteeMovement:
         return self.store.record_guarantee(*self._scope(actor), reservation, request)
+
+    def accredit_guarantee(
+        self, actor: UserProfile, reservation: int, movement: UUID, request: AccreditGuarantee,
+    ) -> GuaranteeAccreditationReceipt:
+        return self.store.accredit_guarantee(*self._scope(actor), reservation, movement, request)

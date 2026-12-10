@@ -9,6 +9,7 @@ import { getClients, getIncidents, getPayments, getReservationDates, getReservat
 import { getReceivables } from "./finance.service";
 import { listManagedUsers } from "./auth.service";
 import { createVehicle, updateVehicle, getVehicles } from "./vehicle.service";
+import type { VehicleSurcharges } from "../models/vehicle";
 
 const employeesKey = "auto-card.employees";
 const staffRoles = (Object.keys(roles) as Role[]).filter((role) => role !== "customer");
@@ -16,7 +17,10 @@ const demoEmployees: { id_usuario: number; nombre: string; usuario: string; id_r
   id_usuario: demoRoleIds[role], nombre: roles[role], usuario: `demo-${demoRoleIds[role]}`, id_rol: demoRoleIds[role], id_sucursal: 1,
 }));
 
-export async function storeVehicle(input: Omit<VehicleRecord, "id_vehiculo"> & { id_vehiculo?: number }, operation: "create" | "edit") {
+export async function storeVehicle(
+  input: Omit<VehicleRecord, "id_vehiculo"> & { id_vehiculo?: number; recargos?: VehicleSurcharges },
+  operation: "create" | "edit",
+) {
   if (!USE_MOCKS) {
     const { id_vehiculo, estado, imagen_url, ...values } = input;
     void estado;
@@ -32,7 +36,9 @@ export async function storeVehicle(input: Omit<VehicleRecord, "id_vehiculo"> & {
   const id_vehiculo = operation === "edit" && input.id_vehiculo
     ? input.id_vehiculo
     : Math.max(0, ...fleet.map(({ id_vehiculo }) => id_vehiculo)) + 1;
-  updateDemoVehicle({ ...input, id_vehiculo });
+  const { recargos, ...demo } = input;
+  void recargos;
+  updateDemoVehicle({ ...demo, id_vehiculo });
 }
 
 export function getFleetOptions() {

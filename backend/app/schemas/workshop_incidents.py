@@ -49,6 +49,7 @@ class MaintenanceInput(OperationalInput):
     description: Description
     estimate: Money | None = None
     currency: Currency
+    oil_change: bool = False
 
     @field_validator("estimate", mode="before")
     @classmethod
@@ -106,6 +107,21 @@ class IncidentFollowup(Transition):
 
 class IncidentChargeInput(Transition):
     authorization_id: UUID
+
+
+class IncidentChargeApproval(Transition):
+    status: Literal["calculado", "no_aplicable"]
+    currency: Currency | None = None
+    repair_cost: Money | None = None
+    insurance_coverage: Money | None = None
+    lost_income: Money | None = None
+    administrative_charge: Money | None = None
+    exclusion_verified: bool | None = None
+    exclusion_reason: Literal["licencia_vencida", "alcohol", "conductor_no_registrado"] | None = None
+
+    _decimal_only = field_validator(
+        "repair_cost", "insurance_coverage", "lost_income", "administrative_charge", mode="before",
+    )(MaintenanceInput.decimal_only)
 
 
 class IncidentFinancialSource(BaseModel):
