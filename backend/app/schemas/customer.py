@@ -47,6 +47,7 @@ class CustomerResponse(BaseModel):
     tipo_cliente: str
     numero_licencia: str | None
     vencimiento_licencia: date | None
+    fecha_expedicion_licencia: date | None = None
     estado: str
     limite_credito: float | None
     plazo_credito: int | None
@@ -66,6 +67,7 @@ class CustomerSummary(BaseModel):
     estado: str
     numero_licencia: str | None
     vencimiento_licencia: date | None
+    fecha_expedicion_licencia: date | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -116,6 +118,21 @@ class CustomerLicenseRequest(CustomerInput):
     """Registro o actualización de licencia (Administrador o Vendedor)."""
     numero_licencia: str = Field(min_length=1, max_length=50)
     vencimiento_licencia: date
+    # La validación de experiencia mínima mide la antigüedad desde la expedición.
+    fecha_expedicion_licencia: date
+
+    @field_validator("fecha_expedicion_licencia")
+    @classmethod
+    def issued_in_past(cls, value: date) -> date:
+        if value > date.today():
+            raise ValueError("La fecha de expedición no puede ser futura.")
+        return value
+
+    @model_validator(mode="after")
+    def issued_before_expiry(self):
+        if self.fecha_expedicion_licencia >= self.vencimiento_licencia:
+            raise ValueError("La expedición debe ser anterior al vencimiento.")
+        return self
 
     @field_validator("vencimiento_licencia")
     @classmethod

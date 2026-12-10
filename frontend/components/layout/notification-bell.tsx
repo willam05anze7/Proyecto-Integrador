@@ -11,13 +11,16 @@ const noticeLabels: Record<string, string> = {
   oil_due: "Cambio de aceite vencido", oil_soon: "Cambio de aceite próximo",
   inspection_expired: "Revisión técnica vencida", inspection_soon: "Revisión técnica próxima",
   insurance_expired: "Seguro obligatorio vencido", insurance_soon: "Seguro obligatorio próximo",
-  reservation_confirmed: "Reserva confirmada", reservation_cancelled: "Reserva cancelada",
+  reservation_created: "Nueva reserva", reservation_confirmed: "Reserva confirmada", reservation_cancelled: "Reserva cancelada",
   pickup_reminder: "Recordatorio de entrega", return_reminder: "Recordatorio de devolución",
   reservation_update: "Reserva actualizada", return_late: "Devolución atrasada",
   workshop_affected: "Reserva afectada por taller", urgent_maintenance: "Mantenimiento urgente",
   stock_low: "Stock bajo", receivable_overdue: "Cuenta en mora",
   deposit_pending: "Garantía pendiente", refund_pending: "Reembolso pendiente",
 };
+
+const reservationKinds = new Set(["reservation_created", "reservation_confirmed", "reservation_cancelled",
+  "pickup_reminder", "return_reminder", "reservation_update"]);
 
 function Inbox({ refreshCount }: { refreshCount: () => void }) {
   const { t, language } = usePreferences();
@@ -54,6 +57,7 @@ function Inbox({ refreshCount }: { refreshCount: () => void }) {
     {!rows || resource.failed ? <ResourceState {...resource} /> : <>
       {rows.length ? <ul className="records">{rows.map((item) => <li key={item.id}>
         <div><strong>{t(noticeLabels[item.kind] ?? "Aviso del sistema")}</strong>{" "}
+          {reservationKinds.has(item.kind) && <span>· {t("Reserva")} #{item.source_id}{" "}</span>}
           <time>{new Date(item.created_at).toLocaleString(language, { timeZone: "America/La_Paz" })}</time></div>
         {item.read_at ? <small>{t("Leída")}</small> :
           <button className="button secondary" disabled={saving} onClick={() => void mark(item.id)}>{t("Marcar como leída")}</button>}

@@ -4,7 +4,7 @@ import { boundedBody, hasSameOrigin, requestBackend } from "../../../../lib/web-
 
 const record = "[1-9][0-9]{0,9}";
 const read = new RegExp(
-  `^(?:reservations/${record}/(?:payments|finance-summary|guarantee(?:/(?:movements|disbursements))?)|payments/${record}/(?:receipt|refunds|refund-entitlement|disbursements)|rentals/${record}/settlement(?:-plan)?|invoices(?:/${record})?|receivables|cash-closings)$`,
+  `^(?:reservations/${record}/(?:payments|finance-summary|guarantee(?:/(?:movements|disbursements))?)|payments/${record}/(?:receipt|refunds|refund-entitlement|disbursements)|rentals/${record}/settlement(?:-plan)?|invoices(?:/${record})?|receivables|cash-closings(?:/preview)?)$`,
 );
 const movement = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const write = new RegExp(

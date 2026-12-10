@@ -12,7 +12,8 @@ function allowed(parts: string[], method: string) {
   if (parts.length === 1 && ["availability", "customers", "scope"].includes(first)) return method === "GET";
   if (!/^[1-9]\d{0,9}$/.test(first)) return false;
   if (parts.length === 1) return ["GET", "PATCH"].includes(method);
-  return parts.length === 2 && ["confirm", "cancel", "no-show"].includes(action) && method === "POST";
+  if (parts.length === 2 && action === "close") return ["GET", "POST"].includes(method);
+  return parts.length === 2 && ["confirm", "cancel", "no-show", "qr-payment", "notify"].includes(action) && method === "POST";
 }
 
 async function forward(request: NextRequest, { params }: Context) {

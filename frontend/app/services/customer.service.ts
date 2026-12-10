@@ -5,6 +5,9 @@
   numero_documento: string;
   estado: string;
   tipo_cliente: string;
+  numero_licencia?: string | null;
+  vencimiento_licencia?: string | null;
+  fecha_expedicion_licencia?: string | null;
 };
 type Details = Customer & { email: string; telefono: string };
 export type OwnProfileEdit = Pick<Details, "nombre" | "apellido" | "telefono">;
@@ -29,6 +32,12 @@ export function fetchOwnCustomer() {
 
 export function editOwnCustomer(edit: OwnProfileEdit) {
   return request<Details>("/me", edit);
+}
+
+export type LicenseInput = { numero_licencia: string; fecha_expedicion_licencia: string; vencimiento_licencia: string };
+/** Mostrador o Administrador: registra la licencia (de la persona o del chofer designado por la empresa). */
+export function updateLicense(customer: number, license: LicenseInput) {
+  return request<Details>(`/${customer}/license`, license);
 }
 
 export function registerCompany(customer: number) {

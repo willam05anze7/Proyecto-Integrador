@@ -161,6 +161,16 @@ class FleetRoutesTests(TestCase):
         self.assertEqual(result.status_code, 201, result.text)
         self.assertTrue(result.json()["vencido"])
         self.assertEqual(self.client.post(VEHICLES + "/8/insurance", json=data | {"deducible": -1}).status_code, 422)
+        # SOAT: obligatorio exige inicio de vigencia y este no puede ser posterior al vencimiento.
+        self.assertEqual(self.client.post(VEHICLES + "/8/insurance", json=data | {"es_obligatorio": True}).status_code, 422)
+        self.assertEqual(self.client.post(VEHICLES + "/8/insurance", json=data | {
+            "es_obligatorio": True, "vigente_desde": "2001-01-01"}).status_code, 422)
+        soat = data | {"es_obligatorio": True, "vigente_desde": "1999-01-01"}
+        self.repository.write.return_value = {"id_seguro": 2, "id_vehiculo": 8, **soat}
+        result = self.client.post(VEHICLES + "/8/insurance", json=soat)
+        self.assertEqual(result.status_code, 201, result.text)
+        self.assertEqual(self.repository.write.call_args.kwargs.get("values", self.repository.write.call_args.args[-1])["es_obligatorio"], True)
+        self.assertTrue(result.json()["es_obligatorio"])
 
     def test_transfer_uses_authenticated_actor_and_one_rpc(self):
         path = "/api/v1/transfers"

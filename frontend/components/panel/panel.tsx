@@ -12,6 +12,8 @@ import { Access } from "../layout/access";
 import { usePreferences } from "../layout/preferences";
 import { ResourceState } from "../ui/resource-state";
 import { useResource } from "../ui/use-resource";
+import { Icon } from "../ui/icon";
+import { moduleMeta, panelSections, roleGuide, roleIcon } from "../../lib/module-meta";
 import { Tabs } from "../ui/tabs";
 import { ChargeSettings } from "./charge-settings";
 import { ConfigurationPanel } from "./configuration";
@@ -47,28 +49,54 @@ export function PanelPage({ module }: { module?: Module }) {
 
 function StaffPanel({ session, module }: { session: Session; module?: Module }) {
   const { t } = usePreferences();
+  const allowed = moduleNames.filter((name) => canAccess(session.role, name));
+  const sections = panelSections
+    .map((section) => ({ ...section, modules: section.modules.filter((name) => allowed.includes(name)) }))
+    .filter((section) => section.modules.length);
   return <main className="container page">
     <div className="panel-layout">
-      <aside className="panel-nav">
-        <Link className="panel-home" href="/panel">{t("Panel")}</Link>
-        <small>{roles[session.role]}</small>
-        <nav aria-label={t("Panel")}>{moduleNames.filter((name) => canAccess(session.role, name)).map((name) => (
-          <Link key={name} href={`/panel/${name}`} aria-current={name === module ? "page" : undefined}>{t(modules[name])}</Link>
-        ))}</nav>
+      <aside className="panel-nav" aria-label={t("Panel")}>
+        <Link className="panel-home" href="/panel" aria-current={module ? undefined : "page"}>
+          <Icon name="dashboard" /> {t("Inicio del panel")}
+        </Link>
+        <div className="panel-user">
+          <span className="panel-avatar"><Icon name={roleIcon[session.role]} size={18} /></span>
+          <span><strong>{session.name}</strong><small>{t(roles[session.role])}</small></span>
+        </div>
+        <nav aria-label={t("Módulos")}>{sections.map((section) => <div key={section.title} className="nav-section">
+          <p className="nav-title">{t(section.title)}</p>
+          {section.modules.map((name) => (
+            <Link key={name} href={`/panel/${name}`} aria-current={name === module ? "page" : undefined}>
+              <Icon name={moduleMeta[name].icon} size={18} /> {t(modules[name])}
+            </Link>
+          ))}
+        </div>)}</nav>
       </aside>
       <section className="stack panel-main">
         <header className="panel-header">
-          <div className="section-copy">
-            <p className="eyebrow">{t("Panel de gestión")}</p>
-            <h1>{module ? t(modules[module]) : session.name}</h1>
+          <div className="panel-title">
+            <span className="panel-title-icon"><Icon name={module ? moduleMeta[module].icon : roleIcon[session.role]} size={26} /></span>
+            <div className="section-copy">
+              <p className="eyebrow">{t(module ? "Panel de gestión" : "Bienvenido")}</p>
+              <h1>{module ? t(modules[module]) : session.name}</h1>
+              {module && <p className="muted">{t(moduleMeta[module].description)}</p>}
+            </div>
           </div>
-          <span className="role-pill">{roles[session.role]}</span>
+          <span className="role-pill"><Icon name={roleIcon[session.role]} size={16} /> {t(roles[session.role])}</span>
         </header>
-        {module ? <ModuleContent key={module} module={module} session={session} /> : (
-          <div className="category-list">{moduleNames.filter((name) => canAccess(session.role, name)).map((name) => (
-            <Link key={name} href={`/panel/${name}`} className="category-link">{t(modules[name])}<span aria-hidden="true">↗</span></Link>
-          ))}</div>
-        )}
+        {module ? <ModuleContent key={module} module={module} session={session} /> : <div className="stack">
+          {roleGuide[session.role] && <p className="notice role-guide"><Icon name="info" size={18} /> {t(roleGuide[session.role])}</p>}
+          {sections.map((section) => <section key={section.title} className="stack">
+            <h2 className="dashboard-section">{t(section.title)}</h2>
+            <div className="module-grid">{section.modules.map((name) => (
+              <Link key={name} href={`/panel/${name}`} className="module-card">
+                <span className="module-icon"><Icon name={moduleMeta[name].icon} size={24} /></span>
+                <span className="module-text"><strong>{t(modules[name])}</strong><small>{t(moduleMeta[name].description)}</small></span>
+                <Icon name="arrowRight" size={18} className="icon module-arrow" />
+              </Link>
+            ))}</div>
+          </section>)}
+        </div>}
       </section>
     </div>
   </main>;

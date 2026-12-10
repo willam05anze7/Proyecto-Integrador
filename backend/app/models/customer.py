@@ -18,6 +18,7 @@ class CustomerRecord:
     estado: str
     limite_credito: float | None
     plazo_credito: int | None
+    fecha_expedicion_licencia: date | None = None
 
 
 class CustomerNotFoundError(Exception):

@@ -40,5 +40,35 @@ class ReservationRepository:
             "p_values": values,
         }).execute().data
 
+    def qr_payment(self, profile: UserProfile, reservation: int, concept: str, key: str, method: str = "qr") -> dict:
+        return self.client.rpc("autoruta_qr_test_payment", {
+            "p_kind": profile.tipo_perfil,
+            "p_actor": profile.id_perfil,
+            "p_reservation": reservation,
+            "p_concept": concept,
+            "p_key": key,
+            "p_method": method,
+        }).execute().data
+
+    def close_view(self, profile: UserProfile, reservation: int) -> dict:
+        return self.client.rpc("autoruta_simple_close_view", {
+            "p_actor": profile.id_perfil, "p_reservation": reservation,
+        }).execute().data
+
+    def close_collect(self, profile: UserProfile, reservation: int, request: dict) -> dict:
+        return self.client.rpc("autoruta_simple_collect", {
+            "p_actor": profile.id_perfil, "p_reservation": reservation, "p_request": request,
+        }).execute().data
+
+    def close_settle(self, profile: UserProfile, reservation: int, key: str) -> dict:
+        return self.client.rpc("autoruta_simple_settle", {
+            "p_actor": profile.id_perfil, "p_reservation": reservation, "p_key": key,
+        }).execute().data
+
+    def send_notice(self, profile: UserProfile, reservation: int, kind: str) -> dict:
+        return self.client.rpc("autoruta_send_reservation_notice", {
+            "p_actor": profile.id_perfil, "p_reservation": reservation, "p_kind": kind,
+        }).execute().data
+
     def availability(self, **filters) -> list[int]:
         return self.client.rpc("autoruta_reservation_availability", filters).execute().data

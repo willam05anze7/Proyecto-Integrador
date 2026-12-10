@@ -106,6 +106,7 @@ class CustomerService:
         customer_id: int,
         category_id: int,
         rental_end: date,
+        rental_start: date | None = None,
     ) -> EligibilityResult:
         """
         Verifica si un cliente puede alquilar un vehículo de una categoría dada
@@ -116,10 +117,8 @@ class CustomerService:
         - Debe tener al menos 21 años.
         - Debe tener licencia registrada y vigente hasta rental_end.
 
-        Regla pendiente (integrar cuando se defina):
-        - Experiencia mínima según categoria.experiencia_minima_anos.
-          (Se obtiene el valor pero la validación de experiencia queda como TODO
-           hasta que el equipo defina cómo se almacena la fecha de obtención.)
+        - La licencia debe tener al menos max(1, categoria.experiencia_minima_anos)
+          años desde su expedición a la fecha de recogida (rental_start, o hoy).
         """
         try:
             customer = self.get(customer_id)
@@ -154,14 +153,28 @@ class CustomerService:
                 motivo="La licencia del cliente vence antes de la fecha de devolución.",
             )
 
-        # Experiencia mínima — pendiente de implementación completa.
-        # min_exp = self.repository.get_category_min_experience(category_id)
-        # TODO: validar años de experiencia cuando se defina cómo se almacenan.
-
+        # Experiencia mínima: la licencia debe tener al menos max(1, experiencia de la categoría)
+        # años de antigüedad al momento de la recogida (misma regla que la autoridad 'experience').
         minimum = self.repository.get_category_min_experience(category_id)
         if minimum is None:
             return EligibilityResult(elegible=False, verificable=False, motivo="La categoría no se pudo verificar.")
-        return EligibilityResult(
-            elegible=False, verificable=False,
-            motivo="Faltan la fecha de emisión acreditada y la verificación de experiencia.",
-        )
+        issued = getattr(customer, "fecha_expedicion_licencia", None)
+        if isinstance(issued, str):
+            issued = date.fromisoformat(issued)
+        if issued is None:
+            return EligibilityResult(
+                elegible=False, verificable=False,
+                motivo="Falta registrar la fecha de expedición de la licencia para verificar la experiencia.",
+            )
+        required = max(1, int(minimum))
+        reference = rental_start or today
+        try:
+            threshold = reference.replace(year=reference.year - required)
+        except ValueError:  # 29 de febrero
+            threshold = reference.replace(year=reference.year - required, day=28)
+        if issued > threshold:
+            return EligibilityResult(
+                elegible=False,
+                motivo=f"La licencia necesita al menos {required} año(s) de antigüedad para esta categoría.",
+            )
+        return EligibilityResult(elegible=True)

@@ -137,9 +137,21 @@ class InsuranceInput(ConfigurationInput):
     aseguradora: ShortText
     deducible: Money | None = None
     fecha_vencimiento: date
+    # Un seguro obligatorio (SOAT) vigente es requisito para reservar el vehículo.
+    es_obligatorio: bool = False
+    vigente_desde: date | None = None
+
+    @model_validator(mode="after")
+    def coherent_validity(self):
+        if self.es_obligatorio and self.vigente_desde is None:
+            raise ValueError("El seguro obligatorio requiere la fecha de inicio de vigencia.")
+        if self.vigente_desde is not None and self.vigente_desde > self.fecha_vencimiento:
+            raise ValueError("La vigencia debe iniciar antes del vencimiento.")
+        return self
 
 
 class InsuranceResponse(InsuranceInput):
+    es_obligatorio: bool | None = None
     id_seguro: int
     id_vehiculo: int
     vencido: bool

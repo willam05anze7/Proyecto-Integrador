@@ -27,7 +27,7 @@ VEHICLE_COLUMNS = PUBLIC_COLUMNS + PRIVATE_COLUMNS
 RESOURCE_COLUMNS = {
     "models": ("modelo", "id_modelo,marca,nombre_modelo", "id_modelo"),
     "accessories": ("vehiculo_accesorio", "id_accesorio,id_vehiculo,nombre_accesorio", "id_accesorio"),
-    "insurance": ("seguro", "id_seguro,id_vehiculo,tipo_seguro,aseguradora,deducible,fecha_vencimiento", "id_seguro"),
+    "insurance": ("seguro", "id_seguro,id_vehiculo,tipo_seguro,aseguradora,deducible,fecha_vencimiento,es_obligatorio,vigente_desde", "id_seguro"),
     "transfers": ("traslado", "id_traslado,id_vehiculo,id_sucursal_origen,id_sucursal_destino,id_usuario,fecha_salida,fecha_llegada,estado", "id_traslado"),
     "maintenance": ("mantenimiento", "id_mantenimiento,fecha_programada,tipo_mantenimiento,kilometraje_ingreso,costo_total", "id_mantenimiento"),
     "incidents": ("incidente", "id_incidente,tipo,fecha_hora", "id_incidente"),

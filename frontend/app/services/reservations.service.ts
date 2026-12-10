@@ -94,3 +94,37 @@ export function findReservationCustomers(q: string) {
   const filters = new URLSearchParams({ q, estado: "activo", limit: "30" });
   return request<{ id_cliente: number; nombre: string; apellido: string }[]>(`/customers?${filters}`);
 }
+
+export type QrConcept = "adelanto" | "garantia";
+export type QrPaymentResult = {
+  ok: boolean; concept: QrConcept; already: boolean; reservation_id: number; reservation_state: ReservationStatus;
+  message: string; amount?: string | null; currency?: string | null; receipt_number?: string | null; method?: string | null;
+};
+/** QR de prueba: registra y acredita el cobro en un solo paso (cliente: adelanto; cajero: adelanto o garantía). */
+export const verifyQrPayment = (reservation: number, concepto: QrConcept, clave: string, metodo: "qr" | "efectivo" = "qr") =>
+  request<QrPaymentResult>(`/${reservation}/qr-payment`, "POST", { concepto, clave, metodo });
+
+export type RentalCloseView = {
+  reservation_id: number; state: ReservationStatus; rental_id: number | null;
+  price?: string; rental_paid?: string; rental_outstanding?: string; guarantee_available?: string;
+  return_registered?: boolean; settled?: boolean; credit_amount?: string; invoice?: RentalInvoice | null;
+  charges?: { id: string; concept: string; source: string; undetermined: boolean; remaining: string }[];
+};
+/** Factura interna emitida sola al cerrar el alquiler (migración 30). */
+export type RentalInvoice = { invoice_id: number; total: string; currency: string; issued_at: string; customer_id: number };
+export type RentalCloseResult = {
+  closed: boolean; message: string; paid: { kind: string; amount: string; concept?: string }[];
+  returned?: string | null; deducted?: string | null; receipt_number?: string | null;
+  credit_amount?: string | null; invoice?: RentalInvoice | null;
+};
+/** Caja: resumen del cierre del alquiler. */
+export const rentalCloseView = (reservation: number) => request<RentalCloseView>(`/${reservation}/close`);
+/** Caja: cobra saldo y extras y, si el vehículo ya volvió, devuelve la garantía. */
+export const closeRental = (reservation: number, data: {
+  clave: string; metodo: "qr" | "efectivo"; modo: "descontar" | "cobrar"; cargos: Record<string, string>;
+}) => request<RentalCloseResult>(`/${reservation}/close`, "POST", data);
+
+export type NoticeKind = "reservation_confirmed" | "pickup_reminder" | "return_reminder" | "reservation_update";
+/** Mostrador: envía al cliente un aviso de su reserva. */
+export const sendReservationNotice = (reservation: number, tipo: NoticeKind) =>
+  request<{ sent: boolean; notice_id: string; kind: NoticeKind; reservation_id: number }>(`/${reservation}/notify`, "POST", { tipo });

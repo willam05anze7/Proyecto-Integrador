@@ -19,9 +19,11 @@ import { usePreferences } from "../layout/preferences";
 import { ResourceState } from "../ui/resource-state";
 import { useResource } from "../ui/use-resource";
 import { QuoteBreakdown } from "./quote-breakdown";
+import { QrPayment } from "../ui/qr-payment";
 
 const bookingLayout = (channel: "web" | "mostrador") => channel === "web" ? "container page narrow" : "stack";
 const steps = ["Vehículo y fechas", "Extras", "Resumen"] as const;
+const weekdays = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
 
 export function BookingPage() {
   const params = useSearchParams();
@@ -36,15 +38,17 @@ export function Booking({ clientId, plate, channel, initialDates, onSaved }: {
 }) {
   const { t, error } = usePreferences();
   const load = useCallback(async () => {
-    const [vehicle, options, clients] = await Promise.all([
+    const [vehicle, options, clients, catalog] = await Promise.all([
       getVehicleByPlate(plate),
       USE_MOCKS ? Promise.resolve({ extras: getConfiguration("extras"), mileage_plans: [] }) : getPricingOptions(),
       USE_MOCKS ? getClients() : Promise.resolve([]),
+      USE_MOCKS ? Promise.resolve(undefined) : getCatalogOptions().catch(() => undefined),
     ]);
     return {
       vehicle, extras: options.extras,
       mileagePlans: options.mileage_plans,
       client: clients.find(({ id_cliente }) => id_cliente === clientId),
+      hours: catalog?.hours.filter((hour) => hour.id_sucursal === vehicle?.branch.id_sucursal && !hour.cerrado),
     };
   }, [plate, clientId]);
   const resource = useResource(load);
@@ -136,10 +140,8 @@ export function Booking({ clientId, plate, channel, initialDates, onSaved }: {
         if (!USE_MOCKS && step === 0 && !(await availableVehicles({
           fecha_inicio: dates.pickup, fecha_fin: dates.dropoff,
         }, vehicle.id_vehiculo)).has(vehicle.id_vehiculo)) {
-          const catalog = await getCatalogOptions().catch(() => undefined);
-          const branch = catalog?.branches.find(({ id_sucursal }) => id_sucursal === vehicle.branch.id_sucursal);
-          setMessage(branch && !catalog?.hours.some((hour) => hour.id_sucursal === branch.id_sucursal && !hour.cerrado)
-            ? `${branch.nombre} · ${t("La sucursal no tiene horarios habilitados para recoger y devolver el vehículo.")}`
+          setMessage(resource.value?.hours?.length === 0
+            ? `${vehicle.branch.nombre} · ${t("La sucursal no tiene horarios habilitados para recoger y devolver el vehículo.")}`
             : t("El vehículo no está disponible para esas fechas y horarios."));
           return;
         }
@@ -188,7 +190,14 @@ export function Booking({ clientId, plate, channel, initialDates, onSaved }: {
   if (saved) return <div className={bookingLayout(channel)}><section className="panel-card narrow stack">
     <h1>{t("Reserva registrada")} #{saved.id_reserva}</h1><p className="status">{t(saved.estado)}</p>
     {saved.anticipo_requerido && <p>{t("Anticipo requerido")} · {formatMoney(saved.anticipo_requerido)}</p>}
-    {saved.vence_anticipo && <p>{t("Plazo de anticipo")} · {formatDateTime(new Date(saved.vence_anticipo))}</p>}
+    {saved.estado === "pendiente" && saved.vence_anticipo && <p>{t("Plazo de anticipo")} · {formatDateTime(new Date(saved.vence_anticipo))}</p>}
+    {channel === "web" && saved.estado === "pendiente" && saved.anticipo_requerido && <>
+      <p>{t("Escanea el QR para pagar el adelanto y luego pulsa Verificar.")}</p>
+      <QrPayment reservation={saved.id_reserva} concept="adelanto" amount={saved.anticipo_requerido}
+        title={t("Pagar adelanto con QR")}
+        onVerified={(result) => setSaved({ ...saved, estado: result.reservation_state })} />
+    </>}
+    {saved.estado === "confirmada" && <p>{t("La garantía se paga en la sucursal al recoger el vehículo.")}</p>}
     {channel === "web" && <Link className="button" href="/mis-reservas">{t("Mis reservas")}</Link>}
   </section></div>;
 
@@ -205,6 +214,15 @@ export function Booking({ clientId, plate, channel, initialDates, onSaved }: {
       <h2>{t(steps[step])}</h2>
       {step === 0 && <>
         <strong>{vehicle.model.marca} {vehicle.model.nombre_modelo}</strong>
+        {!USE_MOCKS && <p>{vehicle.branch.nombre} · {t("Indica la fecha y la hora de recogida y devolución (hora de Bolivia).")}</p>}
+        {!!resource.value.hours?.length && <details>
+          <summary>{t("Horario de la sucursal")}</summary>
+          <ul>
+            {resource.value.hours.map((hour) => hour.hora_apertura && hour.hora_cierre && <li key={hour.id_horario}>
+              {t(weekdays[hour.dia_semana - 1])} · {hour.hora_apertura.slice(0, 5)}–{hour.hora_cierre.slice(0, 5)}
+            </li>)}
+          </ul>
+        </details>}
         {!USE_MOCKS && channel === "mostrador" && <label>{t("Canal")}
           <select value={counterChannel} onChange={(event) => setCounterChannel(event.target.value as typeof counterChannel)}>
             <option value="mostrador">{t("Mostrador")}</option><option value="telefono">{t("Teléfono")}</option>

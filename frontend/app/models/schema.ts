@@ -92,6 +92,8 @@ export interface Seguro {
   aseguradora: string;
   deducible: number | null;
   fecha_vencimiento: string;
+  es_obligatorio?: boolean | null;
+  vigente_desde?: string | null;
 }
 
 export interface Taller {

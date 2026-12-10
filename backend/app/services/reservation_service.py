@@ -69,7 +69,8 @@ class ReservationService:
     def confirm(self, profile: UserProfile, reservation: int, revision: int) -> dict:
         current = self.detail(profile, reservation)
         evidence = self._eligibility(profile, current["id_cliente"], current["id_vehiculo"],
-                                     datetime.fromisoformat(current["fecha_fin"]))
+                                     datetime.fromisoformat(current["fecha_fin"]),
+                                     datetime.fromisoformat(current["fecha_inicio"]))
         return self.repository.write(profile, "confirm", id_reserva=reservation,
                                      revision=revision, **evidence)
 
@@ -94,7 +95,8 @@ class ReservationService:
                      start: datetime | None = None) -> dict:
         context = self.repository.lookup(profile, "context", id_cliente=customer, id_vehiculo=vehicle,
                                          fecha_inicio=start.isoformat() if start else None)
-        result = self.customers.check_eligibility(customer, context["id_categoria"], end.date())
+        result = self.customers.check_eligibility(customer, context["id_categoria"], end.date(),
+                                                  rental_start=start.date() if start else None)
         if not result.elegible:
             raise ReservationConflict(result.motivo)
         return context

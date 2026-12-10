@@ -1,4 +1,5 @@
-﻿from typing import Annotated, Literal, TypeVar
+﻿from datetime import date
+from typing import Annotated, Literal, TypeVar
 
 from uuid import UUID
 
@@ -274,6 +275,18 @@ def approve_company_credit(customer_id: RecordId, body: CompanyCreditApproval, a
 def cash_closings(actor: Reader, response: Response, offset: Offset = 0, limit: Limit = 25):
     with finance_errors(response):
         return read_projection(actor, "cash_closings", TypeAdapter(list[CashClosingView]), offset=offset, limit=limit)
+
+
+@router.get("/cash-closings/preview")
+def cash_closing_preview(actor: Cashier, response: Response, business_day: date | None = None) -> dict:
+    """Totales del día por método antes de cerrar (movimientos aún no incluidos en otro cierre)."""
+    with finance_errors(response):
+        scope = FinanceService._scope(actor)
+        request = {"business_day": business_day.isoformat()} if business_day else {}
+        result = FinanceRepository(get_supabase_client()).cash_closing(*scope, "preview", request=request)
+        if not isinstance(result, dict):
+            raise FinanceNotFound()
+        return result
 
 
 @router.post("/cash-closings", status_code=201, response_model=CashClosingView)

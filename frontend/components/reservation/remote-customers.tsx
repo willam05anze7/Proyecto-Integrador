@@ -1,12 +1,53 @@
 ﻿"use client";
 
 import { useCallback, useState, type FormEvent } from "react";
-import { editOwnCustomer, fetchCustomers, fetchOwnCustomer, registerCompany } from "../../app/services/customer.service";
+import { editOwnCustomer, fetchCustomers, fetchOwnCustomer, registerCompany, updateLicense } from "../../app/services/customer.service";
 import { usePreferences } from "../layout/preferences";
 import { ResourceState } from "../ui/resource-state";
 import { useResource } from "../ui/use-resource";
 
-export function RemoteCustomerDirectory({ canRegisterCompany }: { canRegisterCompany: boolean }) {
+/** Licencia del cliente; en una empresa, la del chofer designado. Sin ella no se puede cotizar ni entregar. */
+function LicenseForm({ customer, company, current, onSaved }: {
+  customer: number; company: boolean; onSaved: () => void;
+  current: { numero_licencia?: string | null; vencimiento_licencia?: string | null; fecha_expedicion_licencia?: string | null };
+}) {
+  const { t } = usePreferences();
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<{ ok: boolean; text: string }>();
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const data = new FormData(event.currentTarget);
+    setBusy(true);
+    setNotice(undefined);
+    try {
+      await updateLicense(customer, {
+        numero_licencia: String(data.get("numero")).trim(),
+        fecha_expedicion_licencia: String(data.get("expedicion")),
+        vencimiento_licencia: String(data.get("vencimiento")),
+      });
+      setNotice({ ok: true, text: t("Licencia guardada.") });
+      onSaved();
+    } catch (error) {
+      setNotice({ ok: false, text: t(error instanceof Error && error.message === "Clientes HTTP 422"
+        ? "Revisa las fechas: la expedición debe ser pasada y el vencimiento futuro."
+        : error instanceof Error && error.message === "Clientes HTTP 403"
+          ? "No tienes permiso para registrar licencias." : "No se pudo guardar la licencia.") });
+    } finally { setBusy(false); }
+  }
+  return <details><summary>{t(company ? "Licencia del chofer designado" : "Licencia de conducir")}
+    {current.numero_licencia ? ` · ${current.numero_licencia} · ${t("vence")} ${current.vencimiento_licencia ?? "—"}` : ` · ${t("sin registrar")}`}</summary>
+    <form className="field-grid" onSubmit={(event) => void save(event)}>
+      <label>{t("Número de licencia")}<input name="numero" required maxLength={50} defaultValue={current.numero_licencia ?? ""} /></label>
+      <label>{t("Fecha de expedición")}<input name="expedicion" type="date" required defaultValue={current.fecha_expedicion_licencia ?? ""} /></label>
+      <label>{t("Fecha de vencimiento")}<input name="vencimiento" type="date" required defaultValue={current.vencimiento_licencia ?? ""} /></label>
+      <button className="button secondary" disabled={busy}>{t(busy ? "Guardando…" : "Guardar licencia")}</button>
+      {notice && <p className={notice.ok ? "ok-badge" : "error"} role={notice.ok ? "status" : "alert"}>{notice.text}</p>}
+    </form>
+  </details>;
+}
+
+export function RemoteCustomerDirectory({ canRegisterCompany, canEditLicense = false }: { canRegisterCompany: boolean; canEditLicense?: boolean }) {
   const { t } = usePreferences();
   const [query, setQuery] = useState({ search: "", offset: 0 });
   const [saving, setSaving] = useState<number>();
@@ -44,6 +85,8 @@ export function RemoteCustomerDirectory({ canRegisterCompany }: { canRegisterCom
       {rows.length ? <ul className="records">{rows.map((row) => <li key={row.id_cliente}>
         <span>{row.nombre} {row.apellido} · {row.numero_documento}</span>
         <small>{t(row.estado)} · {t(row.tipo_cliente)}</small>
+        {canEditLicense && row.estado === "activo" && <LicenseForm customer={row.id_cliente} company={row.tipo_cliente === "empresa"}
+          current={row} onSaved={resource.retry} />}
         {canRegisterCompany && row.estado === "activo" && ["local", "turista"].includes(row.tipo_cliente) &&
           <details><summary>{t("Clasificación empresarial")}</summary>
             <button type="button" className="button secondary" disabled={saving !== undefined}

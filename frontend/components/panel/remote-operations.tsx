@@ -27,6 +27,32 @@ const read = (data: FormData, key: string) => String(data.get(key) ?? "").trim()
 const date = (value: string) => formatDateTime(new Date(value));
 const unavailable = (reason: unknown) => reason instanceof AuthApiError && reason.status === 503;
 const unavailableLabel = "No se pudo verificar la operación.";
+
+/** Motivos de rechazo de entrega/devolución explicados en lenguaje simple. */
+const conflictMessages: Record<string, string> = {
+  kilometraje_inferior: "El kilometraje es menor al registrado del vehículo. Escribe lo que marca el tablero (igual o mayor al último registro).",
+  kilometraje_inferior_a_entrega: "El kilometraje de devolución no puede ser menor al de la entrega.",
+  kilometraje_inferior_al_historial: "El kilometraje es menor al último registrado del vehículo.",
+  accesorios_no_coinciden: "Los accesorios no coinciden con los del vehículo. Pulsa Volver a preparar.",
+  acta_modificada: "El acta cambió. Pulsa Volver a preparar.",
+  contrato_modificado: "El contrato cambió. Pulsa Volver a preparar.",
+  revision_modificada: "La reserva cambió mientras se preparaba. Pulsa Volver a preparar.",
+  evidencia_invalida: "Una foto o la firma no es válida. Vuelve a subir las fotos y firmar.",
+  evidencias_incompletas: "Faltan fotos o la firma. Vuelve a preparar y firma de nuevo.",
+  firma_no_verificada: "La firma no se pudo verificar. Dibuja la firma de nuevo.",
+  limpieza_no_registrada: "Elige el estado de limpieza.",
+  requisitos_incumplidos: "Hay requisitos sin cumplir (revisa la lista de verificación).",
+  alquiler_no_activo: "El alquiler ya no está activo.",
+  vehiculo_distinto: "El vehículo no corresponde a la reserva.",
+  vehiculo_no_liberable: "El vehículo no se puede liberar todavía.",
+};
+
+function conflictMessage(reason: unknown) {
+  if (!(reason instanceof AuthApiError)) return undefined;
+  const payload = reason.payload as { detail?: { code?: unknown } } | undefined;
+  const code = payload?.detail?.code;
+  return typeof code === "string" ? conflictMessages[code] : undefined;
+}
 const requirementsLabels: Record<string, string> = {
   reserva_confirmada: "Reserva confirmada", documentos: "Documentos vigentes", adelanto: "Adelanto pagado",
   garantia: "Garantía pagada", fotografias: "Fotos", firma: "Firma digital", acta: "Acta",
@@ -142,7 +168,8 @@ export function RemoteOperationForm({ kind, afterSave }: { kind: Operation; afte
       candidate.requirements.filter(({ code }) => !["acta", "fotografias", "firma"].includes(code)).every(({ status }) => status === "verificado"));
 
   function reportFailure(reason: unknown) {
-    setFailure(unavailable(reason) ? t(unavailableLabel) : error(reason));
+    const explained = conflictMessage(reason);
+    setFailure(explained ? t(explained) : unavailable(reason) ? t(unavailableLabel) : error(reason));
     setBlocked(failedRequirements(reason));
   }
 
@@ -217,7 +244,7 @@ export function RemoteOperationForm({ kind, afterSave }: { kind: Operation; afte
       } else {
         const receipt = await api.confirmReturn(draft.rental.rental_id, { ...common, act_sha256: draft.preparation.act_sha256, inspection: draft.inspection });
         setFinalCharges(receipt.charges);
-        setMessage(`${t("Devolución registrada")} #${receipt.return_id} · ${date(receipt.received_at)} · ${t(receipt.vehicle_status)} · ${t("No liquidado")}`);
+        setMessage(`${t("Devolución registrada")} #${receipt.return_id} · ${date(receipt.received_at)} · ${t(receipt.vehicle_status)} · ${t("Siguiente paso: en Caja → Cobros de la reserva se cobran los extras y se devuelve la garantía.")}`);
       }
       submission.current = null; setAttempted(false); setDraft(undefined); select(0); options.retry(); afterSave();
     } catch (reason) { reportFailure(reason); }
@@ -284,7 +311,9 @@ export function RemoteOperationForm({ kind, afterSave }: { kind: Operation; afte
         <p>{t("La firma requiere verificación del titular antes de confirmar.")}</p><label className="check"><input type="checkbox" required />
         {t("El cliente acepta el contenido mostrado")}</label></div>}
       <button className="button" disabled={busy}>{t(attempted ? "Reintentar" : "Confirmar operación")}</button>
-      {!attempted && <button type="button" className="button secondary" disabled={busy} onClick={() => setDraft(undefined)}>{t("Volver a preparar")}</button>}
+      <button type="button" className="button secondary" disabled={busy} onClick={() => {
+        submission.current = null; setAttempted(false); setFailure(""); setBlocked([]); setDraft(undefined);
+      }}>{t("Volver a preparar")}</button>
     </form>}
   </section>;
 }

@@ -1,14 +1,17 @@
 ﻿"use client";
 
-import { useCallback, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   FinancialRequestError, methods, paymentKinds, remoteFinance,
   type AccreditAdvance, type DisbursementIntent, type DisbursementReceipt, type GuaranteeMovement, type Method, type MovementIntent, type PaymentKind, type PaymentReceipt,
-  type ClosingIntent, type CompanyInvoiceIntent, type ReceivableCollection, type SettlementCharge, type SettlementConfirmation, type SettlementPlan, type SettlementReceipt,
+  type ClosingIntent, type ClosingPreview, type CompanyInvoiceIntent, type ReceivableCollection, type SettlementCharge, type SettlementConfirmation, type SettlementPlan, type SettlementReceipt,
 } from "../../app/services/remote-finance.service";
 import type { Role } from "../../lib/permissions";
 import { usePreferences } from "../layout/preferences";
 import { useResource } from "../ui/use-resource";
+import { QrPayment } from "../ui/qr-payment";
+import { RentalClose } from "./rental-close";
+import { formatMoney } from "../../lib/format";
 
 const labels: Record<string, string> = {
   efectivo: "Efectivo", tarjeta: "Tarjeta", transferencia: "Transferencia", qr: "QR",
@@ -20,9 +23,9 @@ const labels: Record<string, string> = {
 function Failure({ reason, retry }: { reason: unknown; retry?: () => void }) {
   const { t } = usePreferences();
   const status = reason instanceof FinancialRequestError ? reason.status : 503;
-  const message = status === 503 ? "La fuente financiera no está disponible."
-    : status === 409 ? "La operación financiera tiene un conflicto."
-    : status === 403 || status === 404 ? "El expediente financiero no está disponible para esta sesión."
+  const message = status === 503 ? "No se pudo completar la operación: revisa el monto exacto, el concepto y la fecha, o intenta de nuevo."
+    : status === 409 ? "La operación no corresponde al estado actual de la reserva. Actualiza e intenta de nuevo."
+    : status === 403 || status === 404 ? "Esta reserva no se puede consultar con tu sesión (revisa el número y la sucursal)."
     : "No se pudo completar la operación financiera.";
   return <div className="notice error" role="alert">{t(message)}{" "}
     {retry && <button type="button" className="button secondary" onClick={retry}>{t("Reintentar")}</button>}
@@ -140,7 +143,7 @@ function GuaranteeAccreditationSubmission({ reservation, revision, movement, met
       onAccredited();
     } catch (reason) {
       setFailure(reason);
-      if (reason instanceof FinancialRequestError && reason.status < 500) pending.current = undefined;
+      pending.current = undefined;
     } finally {
       sending.current = false;
       setBusy(false);
@@ -217,7 +220,7 @@ function DisbursementSubmission({ reservation, revision, method, contribution, p
       pending.current = undefined;
     } catch (reason) {
       setFailure(reason);
-      if (reason instanceof FinancialRequestError && reason.status < 500) pending.current = undefined;
+      pending.current = undefined;
     } finally {
       sending.current = false;
       setBusy(false);
@@ -274,7 +277,7 @@ function AdvanceAccreditation({ id, revision, onAccredited }: { id: number; revi
       onAccredited();
     } catch (reason) {
       setFailure(reason);
-      if (reason instanceof FinancialRequestError && reason.status < 500) pending.current = undefined;
+      pending.current = undefined;
     } finally {
       sending.current = false;
       setBusy(false);
@@ -325,7 +328,7 @@ function MovementForm({ id, permittedGuarantee, cashier, changeRecord }: {
       resource.retry();
     } catch (reason) {
       setFailure(reason);
-      if (reason instanceof FinancialRequestError && [401, 403, 404, 422].includes(reason.status)) setPending(undefined);
+      setPending(undefined);
     } finally {
       busy.current = false;
       setSending(false);
@@ -372,8 +375,7 @@ function MovementForm({ id, permittedGuarantee, cashier, changeRecord }: {
       {summary?.writes_enabled && !receipt && !pending && <button className="button" disabled={sending || resource.failed}>{t("Registrar movimiento")}</button>}
     </form>
     {summary && !summary.writes_enabled && <p className="notice">{t("El registro financiero está deshabilitado.")}</p>}
-    {failure !== undefined && <Failure reason={failure} retry={pending ? () => void send(pending) : undefined} />}
-    {pending && <p role="status">{t("Conserva esta pantalla para reintentar con la misma clave.")}</p>}
+    {failure !== undefined && <Failure reason={failure} />}
     {cashier && summary?.writes_enabled &&
       (["pendiente", "en curso", "finalizada"].includes(summary.state) || accreditationCompleted) &&
       <AdvanceAccreditation id={id} revision={summary.revision} onAccredited={() => {
@@ -480,7 +482,7 @@ function SettlementPlanView({ id, role }: { id: number; role: Role }) {
         setReceipt(await remoteFinance.confirmSettlement(id, pending.current));
         pending.current = undefined;
       } catch (reason) {
-        if (reason instanceof FinancialRequestError && reason.status < 500) pending.current = undefined;
+        pending.current = undefined;
         throw reason;
       }
     });
@@ -577,6 +579,60 @@ function SettlementPlanView({ id, role }: { id: number; role: Role }) {
   </div>;
 }
 
+/** Cajero: cobros de una reserva en dos bloques separados (Adelanto y Garantía), cada uno con QR de prueba y "Verificar". */
+function ReservationCharges() {
+  const { t } = usePreferences();
+  const [record, setRecord] = useState<number>();
+  const [version, setVersion] = useState(0);
+  return <section className="panel-card stack">
+    <h2>{t("Cobros de la reserva")}</h2>
+    <form className="field-grid" onSubmit={(event) => {
+      event.preventDefault();
+      setRecord(Number(new FormData(event.currentTarget).get("reservation")));
+      setVersion((value) => value + 1);
+    }}>
+      <label>{t("Reserva")}<input type="number" min={1} max={2147483647} required name="reservation" /></label>
+      <button className="button">{t("Consultar")}</button>
+    </form>
+    {record && <ChargeBlocks key={`${record}-${version}`} id={record} />}
+  </section>;
+}
+
+function ChargeBlocks({ id }: { id: number }) {
+  const { t } = usePreferences();
+  const loadSummary = useCallback(() => remoteFinance.summary(id), [id]);
+  const summary = useResource(loadSummary);
+  const loadGuarantee = useCallback(() => remoteFinance.guarantee(id), [id]);
+  const guarantee = useResource(loadGuarantee);
+  const refresh = () => window.setTimeout(() => { summary.retry(); guarantee.retry(); }, 2500);
+  if (summary.failed) return <Failure reason={summary.error} retry={summary.retry} />;
+  if (!summary.value) return <p role="status">{t("Cargando…")}</p>;
+  const value = summary.value;
+  const advancePaid = Number(value.advance_pending) <= 0 || value.state !== "pendiente";
+  const confirmed = value.state === "confirmada" || value.state === "en curso";
+  const outstanding = guarantee.value ? Number(guarantee.value.outstanding) : undefined;
+  return <div className="stack">
+    <p>#{value.reservation_id} · <span className="status">{t(value.state)}</span> · {t("Precio pactado")} {formatMoney(value.agreed_price)}</p>
+    <div className="charge-grid">
+      <QrPayment key={`adelanto-${value.revision}`} reservation={id} concept="adelanto" title={t("Adelanto (30 %)")} allowCash
+        amount={advancePaid ? value.advance_required : value.advance_pending}
+        disabled={value.state === "pendiente" && !advancePaid ? null
+          : ["confirmada", "en curso", "finalizada"].includes(value.state) ? "Adelanto pagado." : "La reserva no admite adelanto."}
+        onVerified={refresh} />
+      <QrPayment key={`garantia-${value.revision}-${guarantee.value?.in_custody ?? ""}`} reservation={id} concept="garantia" allowCash
+        title={t("Garantía (se cobra al entregar el vehículo)")}
+        amount={guarantee.value ? (outstanding! > 0 ? guarantee.value.outstanding : guarantee.value.required) : undefined}
+        disabled={value.state === "finalizada" ? "La garantía se resuelve en el cierre del alquiler."
+          : !confirmed ? "Primero debe pagarse el adelanto (reserva confirmada)."
+          : guarantee.failed ? "No se pudo leer la garantía. Pulsa Consultar de nuevo."
+          : !guarantee.value ? "Cargando…"
+          : outstanding! <= 0 ? "Garantía completa en custodia." : null}
+        onVerified={refresh} />
+    </div>
+    {["en curso", "finalizada"].includes(value.state) && <RentalClose id={id} />}
+  </div>;
+}
+
 export function RemotePayments({ role }: { role: Role }) {
   const { t } = usePreferences();
   const canRead = role === "owner" || role === "billing";
@@ -584,7 +640,9 @@ export function RemotePayments({ role }: { role: Role }) {
   // Selecting another record must never discard a submitted intent.
   const [record, setRecord] = useState<number>();
   return <div className="stack">
-    {canWrite && <section className="panel-card stack">
+    {role === "billing" && <ReservationCharges />}
+    {canWrite && <details className="panel-card stack" open={role !== "billing"}>
+      <summary>{t(role === "billing" ? "Otros cobros (registro manual: parcial, final, cargos)" : "Registrar pago")}</summary>
       {!record && <form className="field-grid" onSubmit={(event) => {
         event.preventDefault();
         setRecord(Number(new FormData(event.currentTarget).get("reservation")));
@@ -593,15 +651,16 @@ export function RemotePayments({ role }: { role: Role }) {
         <button className="button">{t("Consultar")}</button>
       </form>}
       {record && <MovementForm id={record} cashier={role === "billing"} permittedGuarantee={role !== "handover"} changeRecord={() => setRecord(undefined)} />}
-    </section>}
-    {canRead && <>
+    </details>}
+    {canRead && <details className="stack" open={role !== "billing"}>
+      <summary>{t("Historial y consultas")}</summary>
       <ById label="Reserva">{(id) => <div key={id} className="stack">
         <h2>{t("Historial de pagos")}</h2><PaymentHistory id={id} />
         <h2>{t("Garantía")}</h2><GuaranteeHistory id={id} cashier={role === "billing"} />
       </div>}</ById>
       <ById label="Pago">{(id) => <RefundsAndReceipt key={id} id={id} cashier={role === "billing"} />}</ById>
       <ById label="Alquiler">{(id) => <SettlementPlanView key={id} id={id} role={role} />}</ById>
-    </>}
+    </details>}
   </div>;
 }
 
@@ -648,7 +707,7 @@ export function RemoteInvoices({ canIssue }: { canIssue: boolean }) {
       pending.current = undefined;
     } catch (reason) {
       setFailure(reason);
-      if (reason instanceof FinancialRequestError && reason.status < 500) pending.current = undefined;
+      pending.current = undefined;
     } finally {
       sending.current = false;
       setBusy(false);
@@ -761,7 +820,7 @@ function ReceivableCollectionForm({ obligation, balance, onCollected }: {
       onCollected(receipt);
     } catch (reason) {
       setFailure(reason);
-      if (reason instanceof FinancialRequestError && reason.status < 500) pending.current = undefined;
+      pending.current = undefined;
     } finally {
       sending.current = false;
       setBusy(false);
@@ -820,6 +879,34 @@ export function RemoteReceivables({ approvesCredit, collects }: { approvesCredit
   </section>;
 }
 
+/** Fecha de hoy en La Paz (AAAA-MM-DD), la misma zona con la que PostgreSQL arma la jornada. */
+function todayInLaPaz() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/La_Paz" }).format(new Date());
+}
+
+/** Totales del día por método, antes de cerrar (solo movimientos que aún no entraron en otro cierre). */
+function ClosingPreviewView({ day, version, onLoaded }: { day: string; version: number; onLoaded: (preview?: ClosingPreview) => void }) {
+  const { t } = usePreferences();
+  const load = useCallback(() => remoteFinance.closingPreview(day), [day, version]); // eslint-disable-line react-hooks/exhaustive-deps
+  const resource = useResource(load);
+  const value = resource.value;
+  useEffect(() => { onLoaded(value); }, [value, onLoaded]);
+  if (resource.failed) return <Failure reason={resource.error} retry={resource.retry} />;
+  if (!value) return <p role="status">{t("Cargando…")}</p>;
+  return <div className="stack">
+    {value.already_closed && <p className="notice">{t("Ya registraste un cierre para esta fecha.")}</p>}
+    <p>{t("Movimientos por cerrar")} · <strong>{value.movement_count}</strong> · {t("Efectivo esperado")} ·{" "}
+      <strong>{value.expected_cash ?? "0"} BOB</strong></p>
+    <ul className="records">{value.totals.map((total) => <li key={total.method}>
+      <span>{t(labels[total.method])}</span>
+      <span>{t("Cobros")} {total.collections} · {t("Garantía")} {total.deposits} · {t("Devoluciones")} {total.guarantee_returns}
+        {Number(total.refunds) > 0 && <> · {t("Reembolsos")} {total.refunds}</>}
+        {Number(total.deductions) > 0 && <> · {t("Deducciones")} {total.deductions}</>}</span>
+      <strong>{t("Flujo esperado")} {total.expected_flow} BOB</strong>
+    </li>)}</ul>
+  </div>;
+}
+
 export function RemoteClosings({ role }: { role: Role }) {
   const { t } = usePreferences();
   const pending = useRef<ClosingIntent | undefined>(undefined);
@@ -828,6 +915,9 @@ export function RemoteClosings({ role }: { role: Role }) {
   const [version, setVersion] = useState(0);
   const [receipt, setReceipt] = useState("");
   const [failure, setFailure] = useState<unknown>();
+  const [day, setDay] = useState(todayInLaPaz);
+  const [preview, setPreview] = useState<ClosingPreview>();
+  const onPreview = useCallback((value?: ClosingPreview) => setPreview(value), []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -851,7 +941,7 @@ export function RemoteClosings({ role }: { role: Role }) {
       pending.current = undefined;
     } catch (reason) {
       setFailure(reason);
-      if (reason instanceof FinancialRequestError && reason.status < 500) pending.current = undefined;
+      pending.current = undefined;
     } finally {
       sending.current = false;
       setBusy(false);
@@ -860,16 +950,21 @@ export function RemoteClosings({ role }: { role: Role }) {
 
   return <section className="panel-card stack">
     {role === "billing" && <form className="stack" onSubmit={submit}>
+      <h2>{t("Cierre de caja diario")}</h2>
       <fieldset className="field-grid" disabled={busy || !!pending.current}>
-        <legend>{t("Consolidar jornada terminada")}</legend>
-        <label>{t("Fecha de caja")}<input name="day" type="date" required /></label>
-        <label>{t("Efectivo de apertura")}<input name="opening" inputMode="decimal" pattern="[0-9]{1,10}([.][0-9]{1,2})?" required /></label>
+        <label>{t("Fecha de caja")}<input name="day" type="date" required value={day} max={todayInLaPaz()}
+          onChange={(event) => { setDay(event.target.value); setPreview(undefined); }} /></label>
+        <label>{t("Efectivo de apertura")}<input name="opening" inputMode="decimal" defaultValue="0" pattern="[0-9]{1,10}([.][0-9]{1,2})?" required /></label>
         <label>{t("Efectivo contado")}<input name="counted" inputMode="decimal" pattern="[0-9]{1,10}([.][0-9]{1,2})?" required /></label>
-        {["qr", "tarjeta", "transferencia"].map((method) => <label key={method}>
-          {t("Referencia de conciliación")} · {t(labels[method])}<input name={method} maxLength={200} />
+        {(preview?.reference_methods ?? []).map((method) => <label key={`${day}:${method}`}>
+          {t("Referencia de conciliación")} · {t(labels[method])}
+          <input name={method} maxLength={200} required defaultValue={`${method.toUpperCase()}-${day}`} />
         </label>)}
       </fieldset>
-      <button className="button" disabled={busy}>{t(pending.current ? "Reintentar cierre" : "Registrar cierre")}</button>
+      {day && <ClosingPreviewView key={`${day}:${version}`} day={day} version={version} onLoaded={onPreview} />}
+      <small className="notice">{t("La diferencia (sobrante o faltante) se calcula con: contado − apertura − efectivo esperado.")}</small>
+      <button className="button" disabled={busy || !preview || preview.already_closed}>
+        {t(pending.current ? "Reintentar cierre" : "Cerrar caja")}</button>
     </form>}
     {receipt && <p role="status">{t("Comprobante de cierre")} {receipt}</p>}
     {failure !== undefined && <Failure reason={failure} />}

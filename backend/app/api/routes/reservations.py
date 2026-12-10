@@ -1,6 +1,7 @@
 from contextlib import contextmanager
 from datetime import date
 from typing import Annotated
+from uuid import uuid5
 
 import httpx
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Path, Query, Request
@@ -22,7 +23,8 @@ from app.schemas.pricing import QuoteResponse
 from app.repositories.reservation_repository import ReservationRepository
 from app.schemas.reservation import (
     AvailabilityQuery, ReservationAction, ReservationCancellation, ReservationChange, ReservationCreate,
-    ReservationQuote, ReservationResponse, ReservationTerms, ReservationTermsPublication,
+    QrPaymentInput, QrPaymentResult, RentalCloseInput, ReservationNoticeInput, ReservationQuote, ReservationResponse, ReservationTerms,
+    ReservationTermsPublication,
 )
 from app.services.auth_service import AuthService
 from app.services.reservation_service import ReservationAvailability, ReservationService
@@ -68,6 +70,12 @@ def require_writes() -> None:
         raise HTTPException(503, "La gestión de reservas aún no está habilitada.")
 
 
+def require_qr_payments() -> None:
+    settings = get_settings()
+    if not (settings.reservation_writes_enabled and settings.finance_writes_enabled and settings.audit_enabled):
+        raise HTTPException(503, "Los pagos con QR aún no están habilitados.")
+
+
 @contextmanager
 def reservation_errors():
     try:
@@ -86,6 +94,14 @@ def reservation_errors():
             "23P01": (409, "El vehículo ya está reservado en ese intervalo."),
             "RS422": (422, error.message),
             "RS503": (503, error.message),
+            "QR403": (403, error.message),
+            "QR404": (404, error.message),
+            "QR409": (409, error.message),
+            "QR422": (422, error.message),
+            "AN403": (403, error.message),
+            "AN404": (404, error.message),
+            "AN409": (409, error.message),
+            "AN422": (422, error.message),
             "PGRST202": (503, "La base de datos aún no tiene instaladas las funciones del módulo 06 de Reservas."),
         }
         code, detail = messages.get(error.code, (503, "No se pudo verificar la operación de reservas."))
@@ -178,6 +194,69 @@ def confirm_reservation(reservation: Identifier, data: ReservationAction, curren
         raise HTTPException(403, "La confirmación corresponde al personal de mostrador.")
     with reservation_errors():
         return manager.confirm(current[0], reservation, data.revision)
+
+
+def require_employee(current: tuple[UserProfile, bool]) -> UserProfile:
+    if current[0].tipo_perfil != "empleado":
+        raise HTTPException(403, "Solo el cajero puede cerrar el alquiler.")
+    return current[0]
+
+
+@router.get("/{reservation}/close", dependencies=[Depends(require_qr_payments)])
+def rental_close_view(reservation: Identifier, current: Actor,
+                      repo: Annotated[ReservationRepository, Depends(repository)]):
+    """Resumen para la caja: saldo del alquiler, extras y garantía disponible."""
+    profile = require_employee(current)
+    with reservation_errors():
+        return repo.close_view(profile, reservation)
+
+
+@router.post("/{reservation}/close", dependencies=[Depends(require_qr_payments)])
+def rental_close(reservation: Identifier, data: RentalCloseInput, current: Actor,
+                 repo: Annotated[ReservationRepository, Depends(repository)]):
+    """Un solo paso para el cajero: cobra lo pendiente y, si el vehículo ya volvió, devuelve la garantía."""
+    profile = require_employee(current)
+    with reservation_errors():
+        collected = repo.close_collect(profile, reservation, {
+            "key": str(data.clave), "method": data.metodo, "mode": data.modo,
+            "charges": {str(key): value for key, value in data.cargos.items()},
+        })
+        view = repo.close_view(profile, reservation)
+        if not isinstance(view, dict) or not view.get("return_registered") or view.get("settled"):
+            settled_before = bool(isinstance(view, dict) and view.get("settled"))
+            return {"closed": settled_before, "paid": collected.get("paid", []),
+                    "message": "El alquiler ya estaba cerrado." if settled_before
+                    else "Saldo cobrado. Cuando el vehículo vuelva, cierra el alquiler aquí mismo.",
+                    "invoice": view.get("invoice") if isinstance(view, dict) else None}
+        settled = repo.close_settle(profile, reservation, str(uuid5(data.clave, "cierre")))
+    # La factura interna se emite sola al cerrar (migración 30); a crédito va a la consolidada de la empresa.
+    return {"closed": True, "paid": collected.get("paid", []), "message": settled.get("message"),
+            "returned": settled.get("returned"), "deducted": settled.get("deducted"),
+            "receipt_number": settled.get("receipt_number"), "credit_amount": settled.get("credit_amount"),
+            "invoice": settled.get("invoice")}
+
+
+@router.post("/{reservation}/notify", dependencies=writes)
+def send_notice(reservation: Identifier, data: ReservationNoticeInput, current: Actor,
+                repo: Annotated[ReservationRepository, Depends(repository)]):
+    """Mostrador: envía al cliente un aviso de su reserva (confirmación, recordatorio o cambio)."""
+    if current[0].tipo_perfil != "empleado":
+        raise HTTPException(403, "Los avisos los envía el personal de mostrador.")
+    with reservation_errors():
+        return repo.send_notice(current[0], reservation, data.tipo)
+
+
+@router.post("/{reservation}/qr-payment", response_model=QrPaymentResult, dependencies=[Depends(require_qr_payments)])
+def verify_qr_payment(reservation: Identifier, data: QrPaymentInput, current: Actor,
+                      repo: Annotated[ReservationRepository, Depends(repository)]):
+    """QR de prueba: el cliente verifica su adelanto; el cajero, el adelanto o la garantía."""
+    with reservation_errors():
+        if current[0].tipo_perfil == "cliente" and data.metodo != "qr":
+            raise HTTPException(403, "El pago en efectivo se hace en la sucursal, con el cajero.")
+        result = repo.qr_payment(current[0], reservation, data.concepto, str(data.clave), data.metodo)
+    if not isinstance(result, dict) or not result.get("ok"):
+        raise HTTPException(503, "No se pudo verificar el pago. Intenta de nuevo.")
+    return result
 
 
 @router.post("/{reservation}/cancel", response_model=ReservationResponse, dependencies=writes)

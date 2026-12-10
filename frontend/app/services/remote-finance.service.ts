@@ -81,6 +81,10 @@ type Closing = {
   totals: { method: Method; collections: Money; deposits: Money; refunds: Money;
     guarantee_returns: Money; deductions: Money; reversals: Money; expected_flow: Money }[];
 };
+export type ClosingPreview = {
+  business_day: string; starts_at: string; ends_at: string; already_closed: boolean; movement_count: number;
+  totals: Closing["totals"]; expected_cash: Money | null; reference_methods: Method[];
+};
 export type ClosingIntent = {
   business_day: string; opening_cash: Money; counted_cash: Money; idempotency_key: string;
   references: Record<string, string>;
@@ -235,6 +239,7 @@ export const remoteFinance = {
   collectReceivable: (id: string, body: ReceivableCollection) => request<PaymentReceipt>(`receivables/${id}/payments`, body),
   closings: (offset = 0) => list<Closing>("cash-closings", offset),
   close: (body: ClosingIntent) => request<Closing>("cash-closings", body),
+  closingPreview: (day: string) => request<ClosingPreview>(`cash-closings/preview?business_day=${encodeURIComponent(day)}`),
   approveCompanyCredit: (customer: number, body: CompanyCreditIntent) =>
     request<{ customer_id: number; authorization_id: string; revision: string }>(`company-credit/${customer}`, body),
 };

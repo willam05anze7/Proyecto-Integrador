@@ -10,7 +10,7 @@ from app.models.customer import CustomerRecord
 CUSTOMER_COLUMNS = (
     "id_cliente,tipo_documento,numero_documento,nombre,apellido,telefono,"
     "email,fecha_nacimiento,tipo_cliente,numero_licencia,vencimiento_licencia,"
-    "estado,limite_credito,plazo_credito"
+    "estado,limite_credito,plazo_credito,fecha_expedicion_licencia"
 )
 
 
@@ -140,4 +140,5 @@ class CustomerRepository:
             estado=row["estado"],
             limite_credito=row.get("limite_credito"),
             plazo_credito=row.get("plazo_credito"),
+            fecha_expedicion_licencia=row.get("fecha_expedicion_licencia"),
         )

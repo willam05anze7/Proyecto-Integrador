@@ -92,6 +92,51 @@ class ReservationAction(BaseModel):
     revision: int = Field(ge=1)
 
 
+class QrPaymentInput(BaseModel):
+    """Verificación de un pago con QR de prueba (adelanto o garantía)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    concepto: Literal["adelanto", "garantia"]
+    clave: UUID
+    # El cliente solo paga con QR; el cajero también puede cobrar en efectivo.
+    metodo: Literal["qr", "efectivo"] = "qr"
+
+
+class RentalCloseInput(BaseModel):
+    """Cierre en caja: cobra saldo y extras (QR de prueba o efectivo) y devuelve la garantía."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    clave: UUID
+    metodo: Literal["qr", "efectivo"] = "efectivo"
+    # descontar: los extras se descuentan de la garantía; cobrar: se pagan aparte.
+    modo: Literal["descontar", "cobrar"] = "descontar"
+    # Monto de cada extra sin determinar (daños, combustible…); "0" = no corresponde.
+    cargos: dict[UUID, Annotated[str, Field(pattern=r"^[0-9]{1,15}([.][0-9]{1,2})?$")]] = Field(default_factory=dict)
+
+
+class ReservationNoticeInput(BaseModel):
+    """Aviso manual al cliente desde mostrador."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tipo: Literal["reservation_confirmed", "pickup_reminder", "return_reminder", "reservation_update"]
+
+
+class QrPaymentResult(BaseModel):
+    ok: bool
+    concept: Literal["adelanto", "garantia"]
+    already: bool
+    reservation_id: int
+    reservation_state: str
+    message: str
+    amount: str | None = None
+    currency: str | None = None
+    receipt_number: str | None = None
+    method: str | None = None
+
+
 class RefundException(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 

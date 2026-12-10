@@ -41,9 +41,21 @@ class CustomerIntegrationTests(TestCase):
         repository.get_category_min_experience.return_value = 2
         service = CustomerService(repository)
         self.assertFalse(service.check_eligibility(1, 2, date(2028, 1, 2)).elegible)
+        # Sin fecha de expedición la experiencia no es verificable.
         prospective = service.check_eligibility(1, 2, date(2027, 1, 2))
         self.assertFalse(prospective.elegible)
         self.assertFalse(prospective.verificable)
+        # Con expedición: la categoría exige 2 años antes de la recogida.
+        repository.get.return_value.fecha_expedicion_licencia = date(2025, 1, 1)
+        self.assertTrue(service.check_eligibility(1, 2, date(2027, 1, 5), rental_start=date(2027, 1, 2)).elegible)
+        short = service.check_eligibility(1, 2, date(2026, 12, 30), rental_start=date(2026, 12, 28))
+        self.assertFalse(short.elegible)
+        self.assertTrue(short.verificable)
+        # Mínimo de 1 año aunque la categoría pida 0.
+        repository.get_category_min_experience.return_value = 0
+        repository.get.return_value.fecha_expedicion_licencia = "2026-06-01"
+        self.assertFalse(service.check_eligibility(1, 2, date(2027, 1, 2), rental_start=date(2027, 1, 1)).elegible)
+        self.assertTrue(service.check_eligibility(1, 2, date(2027, 6, 3), rental_start=date(2027, 6, 1)).elegible)
 
     def test_handover_uses_declared_customer_without_approving_roster(self):
         adapter = HandoverAdapters(Mock(), actor=11, branch=7)

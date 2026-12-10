@@ -50,6 +50,8 @@ export function FleetDetails({ vehicleId, readOnly }: { vehicleId: number; readO
         aseguradora: String(data.get("company") ?? "").trim(),
         deducible: data.get("deductible") ? Number(data.get("deductible")) : null,
         fecha_vencimiento: String(data.get("expiry") ?? ""),
+        es_obligatorio: data.has("mandatory"),
+        vigente_desde: data.get("validFrom") ? String(data.get("validFrom")) : null,
     };
     void save(() => USE_MOCKS ? addInsurance({ ...values, id_vehiculo: vehicleId })
       : fleetRequest(`${base}/insurance${editingInsurance ? `/${editingInsurance.id_seguro}` : ""}`, editingInsurance ? "PATCH" : "POST", values), () => {
@@ -84,7 +86,8 @@ export function FleetDetails({ vehicleId, readOnly }: { vehicleId: number; readO
         </button>}
       </div>
       {insurance.length ? <ul className="detail-list">{insurance.map((item) => <li key={item.id_seguro}>
-        <span>{item.tipo_seguro} · {item.aseguradora} · {item.deducible === null ? "—" : formatMoney(item.deducible)} · {item.fecha_vencimiento}
+        <span>{item.tipo_seguro} · {item.aseguradora} · {item.deducible === null ? "—" : formatMoney(item.deducible)} · {item.vigente_desde ? `${item.vigente_desde} → ` : ""}{item.fecha_vencimiento}
+          {item.es_obligatorio ? ` · ${t("Obligatorio")}` : ""}
           {"vencido" in item && item.vencido ? ` · ${t("Vencido")}` : ""}</span>
         {!readOnly && (USE_MOCKS
           ? <button className="text-button danger" type="button" disabled={busy} onClick={() => void save(() => removeInsurance(item.id_seguro))}>{t("Eliminar")}</button>
@@ -95,7 +98,9 @@ export function FleetDetails({ vehicleId, readOnly }: { vehicleId: number; readO
           <label>{t("Tipo de seguro")}<input name="type" defaultValue={editingInsurance?.tipo_seguro} required maxLength={80} /></label>
           <label>{t("Aseguradora")}<input name="company" defaultValue={editingInsurance?.aseguradora} required maxLength={80} /></label>
           <label>{t("Deducible")}<input name="deductible" defaultValue={editingInsurance?.deducible ?? undefined} type="number" min="0" step="0.01" /></label>
+          <label>{t("Vigencia desde")}<input name="validFrom" defaultValue={editingInsurance?.vigente_desde ?? undefined} type="date" /></label>
           <label>{t("Vencimiento")}<input name="expiry" defaultValue={editingInsurance?.fecha_vencimiento} type="date" required /></label>
+          <label className="check"><input name="mandatory" type="checkbox" defaultChecked={editingInsurance?.es_obligatorio ?? false} />{t("Seguro obligatorio (SOAT)")}</label>
         </div>
         <button className="button" type="submit" disabled={busy}>{t(editingInsurance ? "Guardar" : "Agregar seguro")}</button>
       </form>}

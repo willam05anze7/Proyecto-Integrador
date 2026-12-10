@@ -52,7 +52,8 @@ class ReservationServiceTests(TestCase):
 
     def test_uses_customer_and_pricing_services_and_only_trusted_amounts(self):
         self.service.create(self.profile, self.request, mobile=True)
-        self.customers.check_eligibility.assert_called_once_with(7, 6, self.request.fecha_fin.date())
+        self.customers.check_eligibility.assert_called_once_with(
+            7, 6, self.request.fecha_fin.date(), rental_start=self.request.fecha_inicio.date())
         self.pricing.quote.assert_called_once()
         args, values = self.repo.write.call_args
         self.assertEqual(args, (self.profile, "create"))
@@ -119,6 +120,85 @@ class ReservationHTTPTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.auth.get_access_token_profile.assert_called_once_with("test-token")
         self.auth.get_profile.assert_not_called()
+
+    def test_qr_payment_verifies_advance_for_the_customer(self):
+        from postgrest.exceptions import APIError
+        self.client.app.dependency_overrides[reservations.require_qr_payments] = lambda: None
+        self.client.cookies.set(SESSION_COOKIE_NAME, "session")
+        self.auth.get_profile.return_value = UserProfile(3, "Cliente", "c@example.invalid", "cliente", "activo")
+        key = str(uuid4())
+        self.repo.qr_payment.return_value = {
+            "ok": True, "concept": "adelanto", "already": False, "reservation_id": 44,
+            "reservation_state": "confirmada", "message": "Pago verificado. La reserva quedó confirmada.",
+            "amount": "348.00", "currency": "BOB",
+        }
+        origin = {"Origin": "http://localhost:3000"}
+        response = self.client.post("/reservations/44/qr-payment",
+                                    json={"concepto": "adelanto", "clave": key}, headers=origin)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["reservation_state"], "confirmada")
+        self.repo.qr_payment.assert_called_once()
+        self.assertEqual(self.repo.qr_payment.call_args.args[1:], (44, "adelanto", key, "qr"))
+        cash = self.client.post("/reservations/44/qr-payment",
+                                json={"concepto": "adelanto", "clave": key, "metodo": "efectivo"}, headers=origin)
+        self.assertEqual(cash.status_code, 403)
+        self.repo.qr_payment.assert_called_once()
+
+        self.repo.qr_payment.side_effect = APIError({
+            "code": "QR403", "message": "La garantía se paga en la sucursal, con el cajero."})
+        response = self.client.post("/reservations/44/qr-payment",
+                                    json={"concepto": "garantia", "clave": key}, headers=origin)
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("cajero", response.json()["detail"])
+        self.assertEqual(self.client.post("/reservations/44/qr-payment", json={"concepto": "otro", "clave": key},
+                                          headers=origin).status_code, 422)
+
+    def test_rental_close_collects_then_settles_only_after_return(self):
+        self.client.app.dependency_overrides[reservations.require_qr_payments] = lambda: None
+        self.client.cookies.set(SESSION_COOKIE_NAME, "session")
+        origin = {"Origin": "http://localhost:3000"}
+        body = {"clave": str(uuid4()), "metodo": "efectivo", "modo": "descontar",
+                "cargos": {str(uuid4()): "0"}}
+        self.auth.get_profile.return_value = UserProfile(3, "Cliente", "c@example.invalid", "cliente", "activo")
+        self.assertEqual(self.client.post("/reservations/47/close", json=body, headers=origin).status_code, 403)
+        self.repo.close_collect.assert_not_called()
+
+        self.auth.get_profile.return_value = UserProfile(7, "Caja", "caja@example.invalid", "empleado", "activo")
+        self.repo.close_collect.return_value = {"ok": True, "paid": [{"kind": "final", "amount": "542.50"}]}
+        self.repo.close_view.return_value = {"return_registered": False, "settled": False}
+        response = self.client.post("/reservations/47/close", json=body, headers=origin)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertFalse(response.json()["closed"])
+        self.repo.close_settle.assert_not_called()
+
+        self.repo.close_view.return_value = {"return_registered": True, "settled": False}
+        invoice = {"invoice_id": 9, "total": "802.50", "currency": "BOB", "issued_at": "2026-12-10T12:00:00Z", "customer_id": 3}
+        self.repo.close_settle.return_value = {"message": "Alquiler cerrado.", "returned": "660.00", "deducted": "140.00",
+                                               "credit_amount": "0", "invoice": invoice}
+        response = self.client.post("/reservations/47/close", json=body, headers=origin)
+        self.assertTrue(response.json()["closed"])
+        self.assertEqual(response.json()["returned"], "660.00")
+        self.assertEqual(response.json()["invoice"], invoice)
+        self.assertEqual(self.client.post("/reservations/47/close", json={**body, "cargos": {str(uuid4()): "-5"}},
+                                          headers=origin).status_code, 422)
+
+    def test_counter_sends_reservation_notice_and_customers_cannot(self):
+        self.client.cookies.set(SESSION_COOKIE_NAME, "session")
+        origin = {"Origin": "http://localhost:3000"}
+        self.auth.get_profile.return_value = UserProfile(3, "Cliente", "c@example.invalid", "cliente", "activo")
+        self.assertEqual(self.client.post("/reservations/44/notify", json={"tipo": "pickup_reminder"},
+                                          headers=origin).status_code, 403)
+        self.repo.send_notice.assert_not_called()
+
+        self.auth.get_profile.return_value = UserProfile(8, "Mostrador", "m@example.invalid", "empleado", "activo")
+        self.repo.send_notice.return_value = {"sent": True, "notice_id": str(uuid4()), "kind": "pickup_reminder",
+                                              "reservation_id": 44}
+        response = self.client.post("/reservations/44/notify", json={"tipo": "pickup_reminder"}, headers=origin)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertTrue(response.json()["sent"])
+        self.assertEqual(self.repo.send_notice.call_args.args[1:], (44, "pickup_reminder"))
+        self.assertEqual(self.client.post("/reservations/44/notify", json={"tipo": "spam"},
+                                          headers=origin).status_code, 422)
 
     def test_publishing_terms_requires_admin_and_a_valid_web_origin(self):
         self.client.cookies.set(SESSION_COOKIE_NAME, "session")

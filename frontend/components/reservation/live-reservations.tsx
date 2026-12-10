@@ -5,8 +5,8 @@ import { AuthApiError } from "../../app/services/auth.service";
 import { getVehicles, type CatalogVehicle } from "../../app/services/catalog.service";
 import type { RentalQuote } from "../../app/services/pricing.service";
 import {
-  availableVehicles, listReservations, quoteReservation, reservationDetail, transitionReservation, updateReservation,
-  type Reservation, type ReservationPeriod, type ReservationStatus,
+  availableVehicles, listReservations, quoteReservation, reservationDetail, sendReservationNotice, transitionReservation,
+  updateReservation, type NoticeKind, type Reservation, type ReservationPeriod, type ReservationStatus,
 } from "../../app/services/reservations.service";
 import { formatDateTime, formatMoney, readLocalDateTime } from "../../lib/format";
 import { canAccess, type Role } from "../../lib/permissions";
@@ -14,6 +14,7 @@ import { usePreferences } from "../layout/preferences";
 import { ResourceState } from "../ui/resource-state";
 import { useResource } from "../ui/use-resource";
 import { QuoteBreakdown } from "./quote-breakdown";
+import { QrPayment } from "../ui/qr-payment";
 
 const statuses: ReservationStatus[] = ["pendiente", "confirmada", "en curso", "finalizada", "cancelada", "no presentada"];
 const pageSize = 25;
@@ -59,6 +60,46 @@ export function LiveReservations({ staffRole }: { staffRole?: Role }) {
         {resource.value.length === pageSize && <button type="button" className="button secondary" onClick={() => setOffset(offset + pageSize)}>{t("Siguiente")}</button>}
       </div>
     </>}
+  </div>;
+}
+
+const noticeOptions: { kind: NoticeKind; label: string; states: ReservationStatus[] }[] = [
+  { kind: "reservation_confirmed", label: "Confirmación de la reserva", states: ["confirmada", "en curso"] },
+  { kind: "pickup_reminder", label: "Recordatorio de entrega", states: ["confirmada"] },
+  { kind: "return_reminder", label: "Recordatorio de devolución", states: ["en curso"] },
+  { kind: "reservation_update", label: "Cambio en su reserva", states: ["pendiente", "confirmada", "en curso"] },
+];
+
+/** Mostrador: envía al cliente un aviso de su reserva; le llega a su campana de notificaciones. */
+function NoticeSender({ reservation, state }: { reservation: number; state: ReservationStatus }) {
+  const { t, error } = usePreferences();
+  const options = noticeOptions.filter((option) => option.states.includes(state));
+  const [kind, setKind] = useState<NoticeKind | undefined>(options[0]?.kind);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<{ ok: boolean; text: string }>();
+  if (!options.length) return null;
+  const selected = options.some((option) => option.kind === kind) ? kind : options[0].kind;
+
+  async function send() {
+    if (!selected) return;
+    setBusy(true);
+    setStatus(undefined);
+    try {
+      await sendReservationNotice(reservation, selected);
+      setStatus({ ok: true, text: t("Aviso enviado al cliente.") });
+    } catch (reason) {
+      setStatus({ ok: false, text: reason instanceof AuthApiError ? reason.message : error(reason) });
+    } finally { setBusy(false); }
+  }
+
+  return <div className="field-grid">
+    <label>{t("Aviso al cliente")}<select value={selected} disabled={busy}
+      onChange={(event) => setKind(event.target.value as NoticeKind)}>
+      {options.map((option) => <option key={option.kind} value={option.kind}>{t(option.label)}</option>)}
+    </select></label>
+    <button className="button secondary" type="button" disabled={busy} onClick={() => void send()}>
+      {t(busy ? "Enviando…" : "Enviar aviso")}</button>
+    {status && <p className={status.ok ? "ok-badge" : "error"} role={status.ok ? "status" : "alert"}>{status.text}</p>}
   </div>;
 }
 
@@ -150,6 +191,10 @@ function LiveReservation({ record, staffRole, refresh }: { record: Reservation; 
     {current.motivo_cancelacion === "anticipo_vencido" && <p>{t("Plazo de anticipo vencido")}</p>}
     {pending && current.anticipo_requerido && <p>{t("Anticipo requerido")} · {formatMoney(current.anticipo_requerido)}
       {current.vence_anticipo && <> · {formatDateTime(new Date(current.vence_anticipo))}</>}</p>}
+    {!staffRole && pending && current.anticipo_requerido && current.vence_anticipo
+      && new Date(current.vence_anticipo).getTime() > Date.now() &&
+      <QrPayment reservation={current.id_reserva} concept="adelanto" amount={current.anticipo_requerido}
+        title={t("Pagar adelanto con QR")} onVerified={() => window.setTimeout(refresh, 3000)} />}
     {detail && <dl>
       <dt>{t("Canal")}</dt><dd>{t(detail.canal)}</dd>
       {staffRole && <><dt>{t("Cliente")}</dt><dd>#{detail.id_cliente}</dd></>}
@@ -172,6 +217,8 @@ function LiveReservation({ record, staffRole, refresh }: { record: Reservation; 
         staffRole && canAccess(staffRole, "reservations", "replace") &&
         <button className="button secondary" type="button" disabled={busy} onClick={selectReplacement}>{t("Reemplazar vehículo")}</button>}
     </div>
+    {staffRole && (staffRole === "counter" || staffRole === "owner") &&
+      <NoticeSender reservation={current.id_reserva} state={current.estado} />}
     {(action === "edit" || action === "replace") && <form className="stack" key={action}
       onSubmit={(event) => void quoteChange(event)} onChange={() => setPreview(undefined)}>
       {action === "replace" ? <label>{t("Vehículo")}<select name="vehicle" required defaultValue="">

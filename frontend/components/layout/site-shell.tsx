@@ -10,6 +10,7 @@ import { AuthApiError, recordSessionActivity } from "../../app/services/auth.ser
 import { USE_MOCKS } from "../../app/services/catalog.service";
 import { usePreferences } from "./preferences";
 import { NotificationBell } from "./notification-bell";
+import { Icon } from "../ui/icon";
 
 export function useSession() {
   const path = usePathname();
@@ -137,18 +138,21 @@ export function SiteShell({ children }: { children: ReactNode }) {
           AutoCar
         </Link>
         <nav aria-label={t("Navegación principal")}>
-          <Link href="/catalogo">{t("Catálogo")}</Link>
-          {session?.role === "customer" && <><Link href="/mis-reservas">{t("Mis reservas")}</Link><Link href="/mi-perfil">{t("Mi perfil")}</Link></>}
-          {session && session.role !== "customer" && <Link href="/panel">{t("Panel")}</Link>}
+          <Link href="/catalogo" aria-current={path.startsWith("/catalogo") ? "page" : undefined}><Icon name="car" size={18} /> {t("Catálogo")}</Link>
+          {session?.role === "customer" && <>
+            <Link href="/mis-reservas" aria-current={path.startsWith("/mis-reservas") ? "page" : undefined}><Icon name="calendarCheck" size={18} /> {t("Mis reservas")}</Link>
+            <Link href="/mi-perfil" aria-current={path.startsWith("/mi-perfil") ? "page" : undefined}><Icon name="user" size={18} /> {t("Mi perfil")}</Link>
+          </>}
+          {session && session.role !== "customer" && <Link href="/panel" aria-current={path.startsWith("/panel") ? "page" : undefined}><Icon name="dashboard" size={18} /> {t("Panel")}</Link>}
         </nav>
         <div className="header-actions">
           {!USE_MOCKS && session && <NotificationBell key={`${session.role}:${session.userId}`} />}
           <select aria-label={t("Idioma")} value={language} onChange={(event) => setLanguage(event.target.value === "en" ? "en" : "es")}>
             <option value="es">ES</option><option value="en">EN</option>
           </select>
-          <button className="theme-button" aria-label={t("Cambiar tema")} aria-pressed={theme === "dark"} onClick={toggleTheme}>{theme === "dark" ? "☀" : "☾"}</button>
-          {session ? <button className="button secondary" onClick={() => void leave()}>{t("Cerrar sesión")}</button>
-            : <Link href="/login" className="button secondary">{t("Iniciar sesión")}</Link>}
+          <button className="theme-button" aria-label={t("Cambiar tema")} aria-pressed={theme === "dark"} onClick={toggleTheme}><Icon name={theme === "dark" ? "sun" : "moon"} /></button>
+          {session ? <button className="button secondary" onClick={() => void leave()}><Icon name="logout" size={18} />{t("Cerrar sesión")}</button>
+            : <Link href="/login" className="button secondary"><Icon name="login" size={18} />{t("Iniciar sesión")}</Link>}
         </div>
       </div>
       {message && <p className="container error" role="alert">{message}</p>}
